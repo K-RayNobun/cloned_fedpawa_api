@@ -199,4 +199,16 @@ class NotificationService
             '<br><br>'.nl2br(htmlspecialchars($message))
         );
     }
+
+    /** Envoi du lien de paiement par e-mail (étape 2 du flux de souscription) */
+    public function sendPaymentLinkEmail(Client $client, array $data): bool
+    {
+        return $this->sendEventEmail(
+            $client,
+            'payment_link_generated',
+            'Votre lien de paiement — FEDPAWA',
+            'emails.payment-link',
+            $data
+        );
+    }
 }

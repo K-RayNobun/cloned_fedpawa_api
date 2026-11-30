@@ -242,6 +242,69 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
+    /** POST /api/v1/souscription/{draftId}/payment-email — Envoi du lien de paiement par e-mail */
+    public function sendPaymentEmail(Request $request, int $draftId): JsonResponse
+    {
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        $user = $request->user();
+        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
+            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        }
+
+        $validated = $request->validate([
+            'email' => 'required|email|max:255',
+        ]);
+
+        // Générer token de paiement (utilisable plusieurs fois, valable 24h)
+        $paymentToken = bin2hex(random_bytes(24));
+        $expiresAt = now()->addHours(24);
+
+        $draft->update([
+            'payment_email' => $validated['email'],
+            'payment_token' => $paymentToken,
+            'payment_expires_at' => $expiresAt,
+        ]);
+
+        // Envoyer l'e-mail avec le lien de paiement
+        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/payment/' . $paymentToken;
+        $this->notifier->sendEventEmail(
+            Client::find((int) $draft->client_id),
+            'payment_link_generated',
+            'Votre lien de paiement — FEDPAWA',
+            'emails.payment-link',
+            [
+                'client_nom' => $draft->contrat_data['nomComplet'] ?? $draft->contrat_data['nom'] ?? 'Client',
+                'dossier_id' => $draft->id,
+                'payment_link' => $paymentLink,
+                'payment_token' => $paymentToken,
+                'montant' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
+                'expires_at' => $expiresAt->format('d/m/Y H:i'),
+            ]
+        );
+
+        AuditLogger::log(
+            'PAYMENT_LINK_SENT',
+            (int) $draft->client_id,
+            'client',
+            json_encode([
+                'draft_id' => $draft->id,
+                'email' => $validated['email'],
+                'token' => $paymentToken,
+                'timestamp_utc' => now()->toIso8601String(),
+            ])
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'email' => $validated['email'],
+            'message' => 'Lien de paiement envoyé à ' . $validated['email'],
+        ]);
+    }
+
     /** POST /api/v1/souscription-nouveau-flux/{draftId}/approve — Étape 2 : lecture du contrat + approbation */
     public function approveDraft(Request $request, int $draftId): JsonResponse
     {

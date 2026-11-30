@@ -298,6 +298,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/{draftId}/request-otp', [SouscriptionNouveauFluxController::class, 'requestSignatureOtp']);
             Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink']);
             Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment']);
+            Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail']);
             Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init']);
             Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve']);
             Route::get('/{draftId}/paiement-virement/status', [PaiementVirementController::class, 'status']);
@@ -329,6 +330,10 @@ Route::prefix('v1')->group(function (): void {
 
     // Webhook Campay pour confirmation de paiement — PUBLIC (serveur-à-serveur, HMAC vérifié)
     Route::post('/souscription/webhook-campay', [SouscriptionNouveauFluxController::class, 'confirmPayment']);
+
+    // Routes publiques de paiement par lien (SANS auth — lien dans l'email)
+    Route::get('/payment/{token}', [PaymentLinkController::class, 'show']);
+    Route::post('/payment/{token}/pay', [PaymentLinkController::class, 'pay']);
 
     // ===== Fin section BE-EDGE ====
 });

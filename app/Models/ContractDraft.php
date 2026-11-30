@@ -15,6 +15,7 @@ class ContractDraft extends Model
         'hash_sha256', 'signed_pdf_path', 'ip_address', 'user_agent',
         'session_id', 'paiement_transaction_id', 'otp_verified_at',
         'restoration_token', 'restoration_expires_at',
+        'payment_email', 'payment_token', 'payment_expires_at',
     ];
 
     protected $casts = [
@@ -22,6 +23,7 @@ class ContractDraft extends Model
         'contrat_data' => 'array',
         'otp_verified_at' => 'datetime',
         'restoration_expires_at' => 'datetime',
+        'payment_expires_at' => 'datetime',
     ];
 
     public function client()
