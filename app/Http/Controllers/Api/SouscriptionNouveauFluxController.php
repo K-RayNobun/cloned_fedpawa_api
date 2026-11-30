@@ -174,7 +174,7 @@ class SouscriptionNouveauFluxController extends Controller
         Storage::disk('local')->put("drafts/brouillon_{$draft->id}.pdf", $brouillonPdf);
 
         $draft->update([
-            'statut' => 'awaiting_signature',
+            'statut' => 'awaiting_payment',
             'hash_brouillon' => $hashBrouillon,
         ]);
 
@@ -191,15 +191,15 @@ class SouscriptionNouveauFluxController extends Controller
         );
 
         return response()->json([
-            'status' => 'approved',
-            'statut' => 'awaiting_signature',
-            'hash_brouillon' => $hashBrouillon,
+                    'status' => 'approved',
+                    'statut' => 'awaiting_payment',
+                    'hash_brouillon' => $hashBrouillon,
             'message' => 'Contrat approuvé. Étape suivante : signature sur écran.',
         ]);
     }
 
-    /** GET /api/v1/souscription/{draftId}/preview — Télécharger le contrat rempli (non signé) */
-    public function previewDraft(Request $request, int $draftId): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    /** GET /api/v1/souscription/{draftId}/preview — Aperçu inline du contrat (non signé) */
+    public function previewDraft(Request $request, int $draftId)
     {
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
@@ -213,11 +213,10 @@ class SouscriptionNouveauFluxController extends Controller
             'details' => $draft->contrat_data,
         ]));
 
-        $fileName = 'contrat_domiciliation_brouillon_' . $draftId . '.pdf';
-        $tempPath = storage_path('app/' . $fileName);
-        file_put_contents($tempPath, $pdf);
-
-        return response()->download($tempPath, $fileName)->deleteFileAfterSend(true);
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="contrat_domiciliation_brouillon_' . $draftId . '.pdf"',
+        ]);
     }
 
     /** POST /api/v1/souscription-nouveau-flux/{draftId}/request-otp — Génère et envoie l'OTP de signature (24h) */
@@ -228,8 +227,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'awaiting_signature') {
-            return response()->json(['error' => 'Le dossier doit être en statut AWAITING_SIGNATURE.'], 400);
+        if ($draft->statut !== 'payment_completed') {
+            return response()->json(['error' => 'Le dossier doit être en statut PAYMENT_COMPLETED.'], 400);
         }
 
         // Générer l'OTP avec scope 'signature' et TTL 24h (86400s)
@@ -358,7 +357,7 @@ class SouscriptionNouveauFluxController extends Controller
         $currentHash = hash('sha256', ($previousHash ?? '') . $currentPayload);
 
         $draft->update([
-            'statut' => 'signed_awaiting_payment',
+            'statut' => 'completed',
             'hash_sha256' => $hashFinal,
             'signed_pdf_path' => $signedPath,
             'otp_verified_at' => now(),
@@ -395,8 +394,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'signed_awaiting_payment') {
-            return response()->json(['error' => 'Le contrat doit être signé avant le paiement.'], 400);
+        if ($draft->statut !== 'awaiting_payment') {
+            return response()->json(['error' => 'Le contrat doit être approuvé avant le paiement.'], 400);
         }
 
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
@@ -517,9 +516,9 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'signed_awaiting_payment') {
-            return response()->json(['error' => 'Ce dossier n\'est pas en attente de paiement.'], 404);
-        }
+        if ($draft->statut !== 'awaiting_payment') {
+                    return response()->json(['error' => 'Le contrat doit être approuvé avant l\'envoi du lien de paiement.'], 400);
+                }
 
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
@@ -716,8 +715,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'signed_awaiting_payment') {
-            return response()->json(['error' => 'Le contrat doit être signé avant l\'envoi du lien de paiement.'], 400);
+        if ($draft->statut !== 'awaiting_payment') {
+            return response()->json(['error' => 'Le contrat doit être approuvé avant l\'envoi du lien de paiement.'], 400);
         }
 
         // Générer un jeton de paiement à usage unique (30 minutes)
