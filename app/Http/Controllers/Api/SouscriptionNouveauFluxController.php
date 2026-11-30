@@ -301,11 +301,14 @@ class SouscriptionNouveauFluxController extends Controller
             abort(404, 'Dossier introuvable.');
         }
 
+        // contrat_data est casté en array, mais peut être null si le draft est incomplet
+        $contratData = is_array($draft->contrat_data) ? $draft->contrat_data : [];
+
         $pdf = $this->pdfService->generateContract(array_merge([
-            'client_name' => $draft->contrat_data['nomComplet'] ?? $draft->contrat_data['nom'] ?? 'Client',
-            'company_name' => $draft->contrat_data['denomination'] ?? $draft->contrat_data['entreprise'] ?? 'Entreprise',
+            'client_name' => $contratData['nomComplet'] ?? $contratData['nom'] ?? 'Client',
+            'company_name' => $contratData['denomination'] ?? $contratData['entreprise'] ?? 'Entreprise',
             'price' => $draft->prix,
-            'details' => $draft->contrat_data,
+            'details' => $contratData,
         ]));
 
         return response($pdf, 200, [
