@@ -287,9 +287,11 @@ Route::prefix('v1')->group(function (): void {
     // ===== Section NOUVEAU FLUX SOUSCRIPTION (Signature avant Paiement) =====
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::prefix('souscription')->group(function (): void {
+            Route::get('/draft/restore', [SouscriptionNouveauFluxController::class, 'restoreDraft']);
             Route::get('/{draftId}', [SouscriptionNouveauFluxController::class, 'getDraft']);
-        Route::get('/{draftId}/preview', [SouscriptionNouveauFluxController::class, 'previewDraft']);
-        Route::post('/draft', [SouscriptionNouveauFluxController::class, 'createDraft']);
+            Route::get('/{draftId}/preview', [SouscriptionNouveauFluxController::class, 'previewDraft']);
+            Route::post('/draft', [SouscriptionNouveauFluxController::class, 'createDraft']);
+            Route::patch('/{draftId}/step', [SouscriptionNouveauFluxController::class, 'updateStep']);
             Route::post('/{draftId}/approve', [SouscriptionNouveauFluxController::class, 'approveDraft']);
             Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail']);
             Route::post('/{draftId}/sign', [SouscriptionNouveauFluxController::class, 'signDraft']);

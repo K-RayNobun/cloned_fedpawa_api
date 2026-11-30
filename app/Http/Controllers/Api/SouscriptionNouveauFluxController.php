@@ -68,13 +68,17 @@ class SouscriptionNouveauFluxController extends Controller
 
         $prix = $this->prixServeur($input['pack'], 'mensuel');
         $flowToken = bin2hex(random_bytes(16));
+        $restorationToken = bin2hex(random_bytes(16));
 
         $draft = ContractDraft::create([
             'client_id' => $client->id,
             'signer_email' => $input['email'],
             'payer_email' => $input['email'],
             'flow_token' => $flowToken,
+            'restoration_token' => $restorationToken,
+            'restoration_expires_at' => now()->addDays(7),
             'statut' => 'draft',
+            'current_step' => 'preview',
             'pack' => $input['pack'],
             'prix' => $prix,
             'contrat_data' => [
@@ -108,8 +112,10 @@ class SouscriptionNouveauFluxController extends Controller
         return response()->json([
             'status' => 'draft_created',
             'flow_token' => $flowToken,
+            'restoration_token' => $restorationToken,
             'draft_id' => $draft->id,
             'statut' => 'draft',
+            'current_step' => 'preview',
             'pack' => $input['pack'],
             'prix' => $prix,
             'message' => 'Dossier de transaction créé. Étape suivante : lecture et approbation du contrat.',
@@ -128,7 +134,9 @@ class SouscriptionNouveauFluxController extends Controller
             'status' => 'ok',
             'draft_id' => $draft->id,
             'flow_token' => $draft->flow_token,
+            'restoration_token' => $draft->restoration_token,
             'statut' => $draft->statut,
+            'current_step' => $draft->current_step,
             'pack' => $draft->pack,
             'prix' => $draft->prix,
             'signer_email' => $draft->signer_email,
@@ -144,6 +152,93 @@ class SouscriptionNouveauFluxController extends Controller
             'otp_verified_at' => $draft->otp_verified_at,
             'created_at' => $draft->created_at,
             'updated_at' => $draft->updated_at,
+        ]);
+    }
+
+    /** GET /api/v1/souscription/draft/restore — Restauration d'un draft par token de session */
+    public function restoreDraft(Request $request): JsonResponse
+    {
+        $token = $request->query('token');
+        if (!$token) {
+            return response()->json(['error' => 'Token de restauration manquant.'], 400);
+        }
+
+        $draft = ContractDraft::where('restoration_token', $token)->first();
+        if (!$draft) {
+            return response()->json(['error' => 'Token de restauration invalide.'], 404);
+        }
+
+        if ($draft->restoration_expires_at && $draft->restoration_expires_at->isPast()) {
+            return response()->json(['error' => 'Token de restauration expiré.'], 410);
+        }
+
+        // Vérification de propriété : l'utilisateur authentifié doit être le client ou le signataire
+        $user = $request->user();
+        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
+            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'draft_id' => $draft->id,
+            'flow_token' => $draft->flow_token,
+            'restoration_token' => $draft->restoration_token,
+            'statut' => $draft->statut,
+            'current_step' => $draft->current_step,
+            'pack' => $draft->pack,
+            'prix' => $draft->prix,
+            'signer_email' => $draft->signer_email,
+            'payer_email' => $draft->payer_email,
+            'contrat_data' => $draft->contrat_data,
+            'hash_brouillon' => $draft->hash_brouillon,
+            'hash_sha256' => $draft->hash_sha256,
+            'signed_pdf_path' => $draft->signed_pdf_path,
+            'ip_address' => $draft->ip_address,
+            'user_agent' => $draft->user_agent,
+            'session_id' => $draft->session_id,
+            'paiement_transaction_id' => $draft->paiement_transaction_id,
+            'otp_verified_at' => $draft->otp_verified_at,
+            'created_at' => $draft->created_at,
+            'updated_at' => $draft->updated_at,
+            'message' => "Dossier restauré. Reprise à l'étape : {$draft->current_step}",
+        ]);
+    }
+
+    /** PATCH /api/v1/souscription/{draftId}/step — Mise à jour de l'étape courante du flux */
+    public function updateStep(Request $request, int $draftId): JsonResponse
+    {
+        $input = $request->validate([
+            'current_step' => 'required|in:preview,sign,pay,success',
+        ]);
+
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        $user = $request->user();
+        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
+            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        }
+
+        $draft->update(['current_step' => $input['current_step']]);
+
+        AuditLogger::log(
+            'CONTRACT_DRAFT_STEP_UPDATED',
+            (int) $draft->client_id,
+            'client',
+            json_encode([
+                'draft_id' => $draft->id,
+                'current_step' => $input['current_step'],
+                'timestamp_utc' => now()->toIso8601String(),
+            ])
+        );
+
+        return response()->json([
+            'status' => 'ok',
+            'draft_id' => $draft->id,
+            'current_step' => $draft->current_step,
+            'message' => 'Étape mise à jour : ' . $draft->current_step,
         ]);
     }
 
