@@ -8,7 +8,6 @@ use App\Models\ContractDraft;
 use App\Services\CampayService;
 use App\Services\FedpawaConfig;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\AuditLogger;
 use Illuminate\Support\Facades\Log;
 
 class PaymentLinkController extends Controller
@@ -29,7 +28,7 @@ class PaymentLinkController extends Controller
             return response()->view('errors.payment-expired', [], 410);
         }
 
-        return view('payment-page', [
+        return view('payment-link', [
             'draft' => $draft,
             'token' => $token,
             'montant' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
@@ -69,18 +68,14 @@ class PaymentLinkController extends Controller
             'paiement_transaction_id' => $transactionId,
         ]);
 
-        AuditLogger::log(
-            'CONTRACT_PAIEMENT_INITIE',
-            (int) $draft->client_id,
-            'client',
-            json_encode([
-                'draft_id' => $draft->id,
-                'transaction_id' => $transactionId,
-                'montant' => $draft->prix,
-                'ip' => $request->ip(),
-                'timestamp_utc' => now()->toIso8601String(),
-            ])
-        );
+        Log::info('CONTRACT_PAIEMENT_INITIE', [
+            'draft_id' => $draft->id,
+            'client_id' => (int) $draft->client_id,
+            'transaction_id' => $transactionId,
+            'montant' => $draft->prix,
+            'ip' => $request->ip(),
+            'timestamp_utc' => now()->toIso8601String(),
+        ]);
 
         return response()->json([
             'status' => 'payment_initiated',
