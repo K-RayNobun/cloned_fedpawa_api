@@ -48,11 +48,9 @@ class PdfService
                 $dbContent
             );
         } else {
-            $html = View::make('pdf.contract', [
-                'client_name' => $clientName,
-                'company_name' => $companyName,
-                'price' => $price,
-            ])->render();
+            // Template V2 : Times New Roman, en-tête/pied de page via @page,
+            // placeholders [DOMICILIE_*] remplacés par fillDomicilie() ci-dessous.
+            $html = (string) file_get_contents(resource_path('views/pdf/contract-template.html'));
         }
 
         // Substituer les placeholders [DOMICILIE_*] par les données réelles
