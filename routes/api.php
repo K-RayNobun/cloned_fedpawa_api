@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SouscriptionController;
 use App\Http\Controllers\Api\SouscriptionNouveauFluxController;
+use App\Http\Controllers\Api\PaymentLinkController;
 use App\Http\Controllers\Api\SubscriptionFileController;
 use App\Http\Controllers\Api\SignatureController;
 use App\Http\Controllers\Api\ContractSigningController;

@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContractDraft;
 use App\Services\AuditLogger;
 use App\Services\FactureService;
 use App\Services\FedpawaConfig;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Parité de src/Controller/WebhookController.php + durcissement exigé :
@@ -68,6 +70,9 @@ class WebhookController extends Controller
             $statut = $data['status'] === 'SUCCESSFUL' ? 'recu' : 'echoue';
             DB::table('paiements')->where('transaction_id', $data['transaction_id'])->update(['statut' => $statut]);
 
+            // Mettre à jour le draft associé via le paiement_transaction_id
+            ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->update(['statut' => 'completed']);
+
             // W-10 : paiement recu -> créer la facture + activer l'abonnement en attente
             if ($statut === 'recu') {
                 $pay = DB::table('paiements')->where('transaction_id', $data['transaction_id'])->first();
@@ -99,7 +104,7 @@ class WebhookController extends Controller
                             );
                         }
                     } catch (\Throwable $pushEx) {
-                        \Illuminate\Support\Facades\Log::warning('WebhookController: notifyEvent non fatal — '.$pushEx->getMessage());
+                        Log::warning('WebhookController: notifyEvent non fatal — '.$pushEx->getMessage());
                     }
                 }
             }
