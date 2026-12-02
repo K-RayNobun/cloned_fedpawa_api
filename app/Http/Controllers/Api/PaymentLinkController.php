@@ -57,11 +57,16 @@ class PaymentLinkController extends Controller
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
 
-        if ($campayEnabled && $draft->prix > 0) {
+        // Déterminer le montant effectif : mode test pour le numéro +237672039863
+        $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
+        $normalizedPhone = preg_replace('/\s+/', '', $phone);
+        $isTestNumber = $normalizedPhone === '+237672039863';
+        $effectiveAmount = $isTestNumber ? 88 : (float) $draft->prix;
+
+        if ($campayEnabled && $effectiveAmount > 0) {
             try {
                 $client = Client::find((int) $draft->client_id);
-                $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
-                $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'DRAFT_' . $draft->id);
+                $payment = $this->campay->collect($effectiveAmount, (string) $normalizedPhone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
@@ -79,7 +84,9 @@ class PaymentLinkController extends Controller
             'draft_id' => $draft->id,
             'client_id' => (int) $draft->client_id,
             'transaction_id' => $transactionId,
-            'montant' => $draft->prix,
+            'montant' => $effectiveAmount,
+            'montant_original' => (float) $draft->prix,
+            'test_number' => $isTestNumber,
             'ip' => $request->ip(),
             'timestamp_utc' => now()->toIso8601String(),
         ]);
@@ -87,7 +94,7 @@ class PaymentLinkController extends Controller
         return response()->json([
             'status' => 'payment_initiated',
             'transaction_id' => $transactionId,
-            'montant' => $draft->prix,
+            'montant' => $effectiveAmount,
         ]);
     }
 }
