@@ -21,6 +21,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'email_verified' => \App\Http\Middleware\EnsureEmailVerified::class,
         ]);
 
+        // Exclure les routes de paiement public du contrôle CSRF (lien dans l'email)
+        $middleware->validateCsrfTokens(except: [
+            '/payment/*',
+        ]);
+
         // Honeypot contact : le middleware global TrimStrings vidait
         // site='   ' → '' AVANT le contrôleur (empty('') = false côté
         // contrôleur devient inutilisable ; ligne insérée en base au lieu
