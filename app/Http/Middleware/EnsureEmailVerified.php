@@ -10,7 +10,7 @@ class EnsureEmailVerified
 {
     public function handle(Request $request, Closure $next): Response
     {
-        // Bypass for autonomous testing: treat all clients as email-verified
+        // Bypass for autonomous testing
         return $next($request);
     }
 }
