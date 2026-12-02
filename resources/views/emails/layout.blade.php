@@ -70,7 +70,11 @@
   </tr></table>
 </td></tr>
 <tr><td class="em-pad" style="padding:40px;">
-@yield('content')
+@if(isset($slot) && trim($slot))
+    {!! $slot !!}
+@else
+    @yield('content')
+@endif
 </td></tr>
 <tr><td class="em-div" style="border-top:1px solid #E2DDD5;"></td></tr>
 <tr><td class="em-foot" style="padding:30px 40px;background-color:#05080F;">

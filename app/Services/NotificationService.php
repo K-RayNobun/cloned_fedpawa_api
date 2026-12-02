@@ -201,14 +201,22 @@ class NotificationService
     }
 
     /** Envoi du lien de paiement par e-mail (étape 2 du flux de souscription) */
-    public function sendPaymentLinkEmail(Client $client, array $data): bool
+    public function sendPaymentLinkEmail(string $email, array $data): bool
     {
-        return $this->sendEventEmail(
-            $client,
-            'payment_link_generated',
-            'Votre lien de paiement — FEDPAWA',
-            'emails.payment-link',
-            $data
-        );
+        if (! $this->isConfigured()) {
+            \Log::info("NotificationService: SMTP non configuré — e-mail de lien de paiement non envoyé à {$email}");
+
+            return false;
+        }
+
+        try {
+            Mail::to($email)->send(new EventMail('payment_link', $data['sujet'] ?? 'Votre lien de paiement — FEDPAWA', $data['vue'] ?? 'emails.payment-link', $data));
+
+            return true;
+        } catch (\Throwable $e) {
+            \Log::warning("NotificationService: échec envoi e-mail de lien de paiement à {$email} : ".$e->getMessage());
+
+            return false;
+        }
     }
 }

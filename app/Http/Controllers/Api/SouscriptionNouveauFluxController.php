@@ -269,14 +269,13 @@ class SouscriptionNouveauFluxController extends Controller
             'payment_expires_at' => $expiresAt,
         ]);
 
-        // Envoyer l'e-mail avec le lien de paiement
+        // Envoyer l'e-mail avec le lien de paiement à l'adresse saisie par l'utilisateur (étape 2)
         $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/payment/' . $paymentToken;
-        $this->notifier->sendEventEmail(
-            Client::find((int) $draft->client_id),
-            'payment_link_generated',
-            'Votre lien de paiement — FEDPAWA',
-            'emails.payment-link',
+        $this->notifier->sendPaymentLinkEmail(
+            $validated['email'],
             [
+                'sujet' => 'Votre lien de paiement — FEDPAWA',
+                'vue' => 'emails.payment-link',
                 'client_nom' => $draft->contrat_data['nomComplet'] ?? $draft->contrat_data['nom'] ?? 'Client',
                 'dossier_id' => $draft->id,
                 'payment_link' => $paymentLink,

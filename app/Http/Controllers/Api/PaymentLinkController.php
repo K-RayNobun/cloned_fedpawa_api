@@ -28,10 +28,17 @@ class PaymentLinkController extends Controller
             return response()->view('errors.payment-expired', [], 410);
         }
 
+        // Détecter si le paiement est déjà confirmé
+        $paymentConfirmed = $draft->statut === 'completed' || Boolean($draft->paiement_transaction_id);
+        $paymentStepState = $paymentConfirmed ? 'sent' : 'idle';
+
         return view('payment-link', [
             'draft' => $draft,
             'token' => $token,
             'montant' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
+            'paymentConfirmed' => $paymentConfirmed,
+            'paymentStepState' => $paymentStepState,
+            'paymentTransactionId' => $draft->paiement_transaction_id,
         ]);
     }
 

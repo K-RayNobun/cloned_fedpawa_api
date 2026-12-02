@@ -332,12 +332,13 @@ Route::prefix('v1')->group(function (): void {
     // Webhook Campay pour confirmation de paiement — PUBLIC (serveur-à-serveur, HMAC vérifié)
     Route::post('/souscription/webhook-campay', [SouscriptionNouveauFluxController::class, 'confirmPayment']);
 
-    // Routes publiques de paiement par lien (SANS auth — lien dans l'email)
-    Route::get('/payment/{token}', [PaymentLinkController::class, 'show']);
-    Route::post('/payment/{token}/pay', [PaymentLinkController::class, 'pay']);
-
     // ===== Fin section BE-EDGE ====
 });
+
+// ===== Routes publiques de paiement par lien (SANS auth — lien dans l'email) =====
+// Hors du groupe v1 pour que l'URL soit /payment/{token} et non /api/v1/payment/{token}
+Route::get('/payment/{token}', [PaymentLinkController::class, 'show']);
+Route::post('/payment/{token}/pay', [PaymentLinkController::class, 'pay']);
 
 Route::get('/user', function (Request $request) {
     return $request->user();
