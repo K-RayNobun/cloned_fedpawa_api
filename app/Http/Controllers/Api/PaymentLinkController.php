@@ -32,10 +32,19 @@ class PaymentLinkController extends Controller
         $paymentConfirmed = $draft->statut === 'completed' || (bool) $draft->paiement_transaction_id;
         $paymentStepState = $paymentConfirmed ? 'sent' : 'idle';
 
+        // Récupérer le prix : si le draft a prix = 0 mais qu'un pack est connu, on recalcule
+        $prix = $draft->prix;
+        if ($prix <= 0 && isset($draft->contrat_data['pack']) && $draft->contrat_data['pack']) {
+            $prix = $this->prixPourPack($draft->contrat_data['pack']);
+            if ($prix > 0) {
+                $draft->update(['prix' => $prix]);
+            }
+        }
+
         return view('payment-link', [
             'draft' => $draft,
             'token' => $token,
-            'montant' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
+            'montant' => number_format($prix, 0, ',', ' ') . ' FCFA',
             'paymentConfirmed' => $paymentConfirmed,
             'paymentStepState' => $paymentStepState,
             'paymentTransactionId' => $draft->paiement_transaction_id,
@@ -54,14 +63,23 @@ class PaymentLinkController extends Controller
             return response()->json(['error' => 'Le dossier n\'est pas en attente de paiement.'], 400);
         }
 
+        // Récupérer le prix effectif : recalculer si 0 mais pack connu
+        $prix = $draft->prix;
+        if ($prix <= 0 && isset($draft->contrat_data['pack']) && $draft->contrat_data['pack']) {
+            $prix = $this->prixPourPack($draft->contrat_data['pack']);
+            if ($prix > 0) {
+                $draft->update(['prix' => $prix]);
+            }
+        }
+
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
 
-        // Déterminer le montant effectif : mode test pour le numéro +237672039863
+        // Déterminer le montant effectif : mode test pour le numéro +237****9863
         $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
         $normalizedPhone = preg_replace('/\s+/', '', $phone);
         $isTestNumber = $normalizedPhone === '+237672039863';
-        $effectiveAmount = $isTestNumber ? 88 : (float) $draft->prix;
+        $effectiveAmount = $isTestNumber ? 88 : (float) $prix;
 
         if ($campayEnabled && $effectiveAmount > 0) {
             try {
@@ -96,5 +114,25 @@ class PaymentLinkController extends Controller
             'transaction_id' => $transactionId,
             'montant' => $effectiveAmount,
         ]);
+    }
+
+    /**
+     * Récupère le prix d'un pack depuis le catalogue serveur.
+     * Doit rester synchronisé avec SouscriptionNouveauFluxController::PACKS_SERVER.
+     */
+    private function prixPourPack(string $pack): float
+    {
+        $packs = [
+            'national-basic' => 25000,
+            'national-pro' => 45000,
+            'national-premium' => 75000,
+            'international-basic' => 120000,
+            'international-pro' => 200000,
+            'national-essential' => 25000,
+            'national-business' => 45000,
+            'international-essential' => 50000,
+            'international-business' => 110000,
+        ];
+        return (float) ($packs[$pack] ?? 0);
     }
 }

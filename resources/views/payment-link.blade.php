@@ -122,14 +122,6 @@
             font-family: 'Playfair Display', Georgia, serif;
             font-size: 1.15rem;
         }
-        /* Carte facture (étape 1) */
-        .invoice-card {
-            background: var(--color-bg-main);
-            border: 1px solid var(--color-border);
-            border-radius: var(--radius-lg);
-            padding: 24px;
-            box-shadow: var(--shadow-card);
-        }
         /* Carte paiement (étape 2) */
         .payment-card {
             background: var(--color-bg-main);
@@ -138,36 +130,6 @@
             padding: 24px;
             box-shadow: var(--shadow-card);
         }
-        /* Sélecteur opérateur */
-        .operators {
-            display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-            margin-bottom: 20px;
-        }
-        .op-btn {
-            position: relative;
-            padding: 13px 12px;
-            border: 1.5px solid var(--color-border);
-            border-radius: var(--radius);
-            background: var(--color-bg-alt);
-            cursor: pointer;
-            transition: all 0.2s;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-        }
-        .op-btn:hover {
-            transform: translateY(-2px);
-            border-color: var(--color-primary);
-            background: rgba(21,41,77,0.05);
-        }
-        .op-btn .op-name { font-weight: 700; color: var(--color-text-main); font-size: 0.86rem; line-height: 1; }
-        .op-btn.active {
-            border-color: var(--color-primary);
-            background: rgba(212,175,55,0.1);
-            box-shadow: inset 0 1px 0 rgba(212,175,55,0.15);
-        }
-        .op-btn.active .op-name { color: var(--color-gold); }
         /* Formulaire */
         .form-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
         .form-label {
@@ -311,14 +273,6 @@
             padding: 12px 16px; border-radius: var(--radius);
             margin-bottom: 16px; font-size: 0.875rem;
         }
-        /* Responsive */
-        @media (max-width: 880px) {
-            .section-title { font-size: 1.7rem; }
-        }
-        @media (max-width: 520px) {
-            .operators { grid-template-columns: 1fr; }
-            .section-title { font-size: 1.5rem; }
-        }
     </style>
 </head>
 <body>
@@ -331,7 +285,7 @@
         </div>
 
         <div class="section-header">
-            <div class="section-eyebrow">Espace Client · Paiement</div>
+            <div class="section-eyebrow">Espace Client • Paiement</div>
             <h1 class="section-title">Paiement — Domiciliation <em>FEDPAWA</em></h1>
             <p class="section-sub">Réglez votre abonnement en toute sécurité via Mobile Money.</p>
         </div>
@@ -376,15 +330,6 @@
             </p>
 
             <div class="payment-card">
-                <div class="operators">
-                    <button type="button" class="op-btn active" data-op="mtn">
-                        <span class="op-name">MTN MoMo</span>
-                    </button>
-                    <button type="button" class="op-btn" data-op="orange">
-                        <span class="op-name">Orange Money</span>
-                    </button>
-                </div>
-
                 <div id="error" class="alert-error"></div>
                 <div id="success" class="alert-success"></div>
 
@@ -432,15 +377,6 @@
 
     <script>
         const token = '{{ $token }}';
-        let selectedOp = 'mtn';
-
-        document.querySelectorAll('.op-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.op-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                selectedOp = btn.dataset.op;
-            });
-        });
 
         document.getElementById('form-pay').addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -473,7 +409,7 @@
                     },
                     body: JSON.stringify({
                         phone: normalized,
-                        operator: selectedOp,
+                        operator: 'mtn',
                     }),
                 });
 
