@@ -34,8 +34,9 @@ class PaymentLinkController extends Controller
 
         // Récupérer le prix : si le draft a prix = 0 mais qu'un pack est connu, on recalcule
         $prix = $draft->prix;
-        if ($prix <= 0 && isset($draft->contrat_data['pack']) && $draft->contrat_data['pack']) {
-            $prix = $this->prixPourPack($draft->contrat_data['pack']);
+        $pack = strtolower(trim($draft->contrat_data['pack'] ?? $draft->pack ?? ''));
+        if ($prix <= 0 && $pack) {
+            $prix = $this->prixPourPack($pack);
             if ($prix > 0) {
                 $draft->update(['prix' => $prix]);
             }
@@ -65,8 +66,9 @@ class PaymentLinkController extends Controller
 
         // Récupérer le prix effectif : recalculer si 0 mais pack connu
         $prix = $draft->prix;
-        if ($prix <= 0 && isset($draft->contrat_data['pack']) && $draft->contrat_data['pack']) {
-            $prix = $this->prixPourPack($draft->contrat_data['pack']);
+        $pack = strtolower(trim($draft->contrat_data['pack'] ?? $draft->pack ?? ''));
+        if ($prix <= 0 && $pack) {
+            $prix = $this->prixPourPack($pack);
             if ($prix > 0) {
                 $draft->update(['prix' => $prix]);
             }

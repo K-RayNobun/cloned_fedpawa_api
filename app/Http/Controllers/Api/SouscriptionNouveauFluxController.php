@@ -75,7 +75,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Client introuvable pour cet e-mail.'], 404);
         }
 
-        $prix = $this->prixServeur($input['pack'], 'mensuel');
+        $packNormalise = strtolower(trim($input['pack']));
+        $prix = $this->prixServeur($packNormalise, 'mensuel');
         $flowToken = bin2hex(random_bytes(16));
         $restorationToken = bin2hex(random_bytes(16));
 
@@ -781,7 +782,7 @@ class SouscriptionNouveauFluxController extends Controller
     /** Recalcule le prix officiel côté serveur. */
     private function prixServeur(string $pack, ?string $periodicite = null): float
     {
-        $prixMensuel = self::PACKS_SERVER[$pack] ?? 0.0;
+        $prixMensuel = self::PACKS_SERVER[strtolower(trim($pack))] ?? 0.0;
         $mois = ['mensuel' => 1, 'semestriel' => 6, 'annuel' => 12][$periodicite ?? 'mensuel'] ?? 1;
         return (float) $prixMensuel * (float) $mois;
     }
