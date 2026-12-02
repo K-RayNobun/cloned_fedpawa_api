@@ -24,14 +24,23 @@ use Illuminate\Support\Facades\Storage;
 
 class SouscriptionNouveauFluxController extends Controller
 {
-    /** Catalogue de packs côté serveur (prix mensuel en FCFA — source de vérité). */
+    /** Catalogue de packs côté serveur (prix mensuel en FCFA — source de vérité).
+     * Doit rester synchronisé avec fedpawa-next/components/souscription-generique/specs/domiciliation.json
+     * et fedpawa-next/components/tunnel-souscription/plans.ts
+     */
     private const PACKS_SERVER = [
+        // Packs nationaux (source: specs/domiciliation.json)
+        'national-basic' => 25000,
+        'national-pro' => 45000,
+        'national-premium' => 75000,
+        // Packs internationaux (source: specs/domiciliation.json)
+        'international-basic' => 120000,
+        'international-pro' => 200000,
+        // Alias historiques (tunnel-souscription / espace-client) pour compatibilité
         'national-essential' => 25000,
         'national-business' => 45000,
-        'national-premium' => 70000,
         'international-essential' => 50000,
         'international-business' => 110000,
-        'international-premium' => 175000,
     ];
 
     /** TTL OTP signature : 24 heures (86400 secondes). */
