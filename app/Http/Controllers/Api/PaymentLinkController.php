@@ -29,7 +29,7 @@ class PaymentLinkController extends Controller
         }
 
         // Détecter si le paiement est déjà confirmé
-        $paymentConfirmed = $draft->statut === 'completed' || Boolean($draft->paiement_transaction_id);
+        $paymentConfirmed = $draft->statut === 'completed' || (bool) $draft->paiement_transaction_id;
         $paymentStepState = $paymentConfirmed ? 'sent' : 'idle';
 
         return view('payment-link', [
