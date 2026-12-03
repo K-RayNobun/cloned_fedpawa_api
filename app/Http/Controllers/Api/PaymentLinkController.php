@@ -81,9 +81,9 @@ class PaymentLinkController extends Controller
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
 
-        // Déterminer le montant effectif : mode test pour le numéro +237****9863
-        $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
-        $normalizedPhone = preg_replace('/\s+/', '', $phone);
+        // Déterminer le montant effectif : mode test pour le numéro +237672039863
+        $phone = $request->input('phone', $draft->contrat_data['telephone'] ?? ($client?->telephone ?? ''));
+        $normalizedPhone = $this->normalizePhoneNumber($phone);
         $isTestNumber = $normalizedPhone === '+237672039863';
         $effectiveAmount = $isTestNumber ? 88 : (float) $prix;
 
@@ -140,6 +140,35 @@ class PaymentLinkController extends Controller
             'international-business' => 110000,
         ];
         return (float) ($packs[$pack] ?? 0);
+    }
+
+    /**
+     * Normalise un numéro de téléphone camerounais au format international +237XXXXXXXX.
+     * Accepte les formats : +237XXXXXXXX, 237XXXXXXXX, 0XXXXXXXX, XXXXXXXX,
+     * avec ou sans espaces, tirets, points, parenthèses.
+     */
+    private function normalizePhoneNumber(string $phone): string
+    {
+        // Enlève tout sauf les chiffres et le +
+        $cleaned = preg_replace('/[^+\d]/', '', $phone);
+
+        // Si commence par 0, c'est un format local camerounais : 0XXXXXXXX -> +237XXXXXXXX
+        if (str_starts_with($cleaned, '0')) {
+            return '+237' . substr($cleaned, 1);
+        }
+
+        // Si commence par 237 (sans +), ajoute le +
+        if (str_starts_with($cleaned, '237')) {
+            return '+' . $cleaned;
+        }
+
+        // Si commence déjà par +, garde tel quel
+        if (str_starts_with($cleaned, '+')) {
+            return $cleaned;
+        }
+
+        // Sinon, suppose que c'est déjà un numéro camerounais à 9 chiffres
+        return '+237' . $cleaned;
     }
 
     /** GET /payment/{token}/download-invoice — Télécharger le PDF de la facture (public, lié au token de paiement) */
