@@ -9,6 +9,9 @@ use App\Services\CampayService;
 use App\Services\FedpawaConfig;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Response;
 
 class PaymentLinkController extends Controller
 {
@@ -49,6 +52,7 @@ class PaymentLinkController extends Controller
             'paymentConfirmed' => $paymentConfirmed,
             'paymentStepState' => $paymentStepState,
             'paymentTransactionId' => $draft->paiement_transaction_id,
+            'flowToken' => $draft->flow_token,
         ]);
     }
 
@@ -136,5 +140,43 @@ class PaymentLinkController extends Controller
             'international-business' => 110000,
         ];
         return (float) ($packs[$pack] ?? 0);
+    }
+
+    /** GET /payment/{token}/download-invoice — Télécharger le PDF de la facture (public, lié au token de paiement) */
+    public function downloadInvoice(string $token): Response
+    {
+        $draft = ContractDraft::where('payment_token', $token)->first();
+        if (!$draft) {
+            return response(['error' => 'Lien de paiement invalide.'], 404);
+        }
+
+        $paymentConfirmed = $draft->statut === 'completed' || (bool) $draft->paiement_transaction_id;
+        if (!$paymentConfirmed) {
+            return response(['error' => 'Paiement non confirmé.'], 400);
+        }
+
+        // Retrouver la facture la plus récente du client avec un PDF disponible
+        $clientId = (int) $draft->client_id;
+        $facture = DB::table('factures')
+            ->where('client_id', $clientId)
+            ->whereNotNull('lien_pdf')
+            ->orderByDesc('id')
+            ->first();
+
+        if (!$facture) {
+            return response(['error' => 'Facture introuvable.'], 404);
+        }
+
+        if (!Storage::disk('local')->exists($facture->lien_pdf)) {
+            return response(['error' => 'PDF indisponible.'], 404);
+        }
+
+        $pdf = Storage::disk('local')->get($facture->lien_pdf);
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="facture_'.$facture->numero.'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 }

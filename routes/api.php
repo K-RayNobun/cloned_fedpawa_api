@@ -326,7 +326,6 @@ Route::prefix('v1')->group(function (): void {
 
 
     // Consommation des jetons à usage unique (anti-prefetch) — SANS auth (lien public dans l'email)
-    Route::post('/souscription/payment-link/consume', [SouscriptionNouveauFluxController::class, 'consumePaymentLink']);
     Route::post('/souscription/signature-link/consume', [SouscriptionNouveauFluxController::class, 'consumeSignatureLink']);
 
     // Webhook Campay pour confirmation de paiement — PUBLIC (serveur-à-serveur, HMAC vérifié)
@@ -339,6 +338,7 @@ Route::prefix('v1')->group(function (): void {
 // Hors du groupe v1 pour que l'URL soit /payment/{token} et non /api/v1/payment/{token}
 Route::get('/payment/{token}', [PaymentLinkController::class, 'show']);
 Route::post('/payment/{token}/pay', [PaymentLinkController::class, 'pay']);
+Route::get('/payment/{token}/download-invoice', [PaymentLinkController::class, 'downloadInvoice']);
 
 Route::get('/user', function (Request $request) {
     return $request->user();

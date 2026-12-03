@@ -30,8 +30,8 @@
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f3f4f6;
-            color: var(--color-text-main);
+            background: var(--color-surface-dark);
+            color: #e2e8f0;
             line-height: 1.6;
             padding: 40px 0 60px;
         }
@@ -41,20 +41,24 @@
             margin: 0 auto;
             padding: 0 24px;
         }
-        /* Bannière d'avertissement */
         .warning-banner {
-            background: rgba(212, 175, 55, 0.1);
-            border: 1px solid var(--color-border-strong);
+            background: rgba(212, 175, 55, 0.08);
+            border: 1px solid var(--color-gold);
             color: var(--color-text-muted);
             border-radius: var(--radius);
-            padding: 12px 18px;
-            margin-bottom: 28px;
+            padding: 10px 16px;
+            margin-bottom: 24px;
             font-size: 0.82rem;
             line-height: 1.5;
-            display: flex; align-items: center; gap: 12px;
+            display: flex; align-items: center; gap: 10px;
             font-weight: 500;
         }
-        /* En-tête */
+        .warning-banner svg {
+            width: 18px;
+            height: 18px;
+            color: var(--color-gold);
+            flex-shrink: 0;
+        }
         .section-header { text-align: center; margin-bottom: 28px; }
         .section-eyebrow {
             display: inline-flex; align-items: center; gap: 8px;
@@ -69,31 +73,30 @@
         }
         .section-title {
             font-family: 'Playfair Display', Georgia, serif;
-            font-size: 2.1rem; font-weight: 800; color: var(--color-heading);
+            font-size: 2.1rem; font-weight: 800; color: #f8fafc;
             letter-spacing: -0.5px; margin-bottom: 8px;
             line-height: 1.15;
         }
         .section-title em { font-style: italic; color: var(--color-gold); font-weight: 700; }
         .section-sub {
-            font-size: 0.92rem; color: var(--color-text-muted);
+            font-size: 0.92rem; color: #94a3b8;
             max-width: 540px; margin: 0 auto;
         }
-        /* Stepper à 2 étapes */
         .stepper {
             display: flex; align-items: center; justify-content: center;
             gap: 0; margin: 28px 0 32px;
         }
         .step {
             display: flex; align-items: center; gap: 10px;
-            font-size: 0.78rem; font-weight: 600; color: var(--color-text-muted);
+            font-size: 0.78rem; font-weight: 600; color: #94a3b8;
         }
-        .step.active { color: var(--color-text-main); }
+        .step.active { color: #f8fafc; }
         .step.completed { color: var(--color-success); }
         .step-num {
             width: 28px; height: 28px; border-radius: 50%;
             display: inline-flex; align-items: center; justify-content: center;
-            background: var(--color-bg-main); border: 1px solid var(--color-border);
-            font-size: 0.78rem; font-weight: 700; color: var(--color-text-muted);
+            background: #1e293b; border: 1px solid #334155;
+            font-size: 0.78rem; font-weight: 700; color: #94a3b8;
         }
         .step.active .step-num {
             background: var(--color-primary);
@@ -105,12 +108,11 @@
         }
         .step-divider {
             width: 40px; height: 1px;
-            background: var(--color-border);
+            background: #334155;
             margin: 0 10px;
         }
-        /* Instruction courte */
         .intro {
-            font-size: 0.88rem; color: var(--color-text-muted);
+            font-size: 0.88rem; color: #94a3b8;
             margin-bottom: 12px; text-align: center; line-height: 1.6;
         }
         .intro strong { color: var(--color-gold); font-weight: 700; }
@@ -122,7 +124,6 @@
             font-family: 'Playfair Display', Georgia, serif;
             font-size: 1.15rem;
         }
-        /* Carte paiement (étape 2) */
         .payment-card {
             background: var(--color-bg-main);
             border: 1px solid var(--color-border);
@@ -130,7 +131,87 @@
             padding: 24px;
             box-shadow: var(--shadow-card);
         }
-        /* Formulaire */
+        /* POINT 2: Style facture exactement conforme à la référence /paiement-conseil-fiscal */
+        .invoice-card {
+            background: #fff;
+            border: 1px solid #E2DDD5;
+            border-radius: 12px;
+            padding: 28px 24px;
+            box-shadow: 0 8px 30px rgba(10, 20, 36, 0.10);
+            height: fit-content;
+            margin-bottom: 24px;
+        }
+        .invoice-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 2px solid #15294D;
+        }
+        .invoice-brand {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 1.5rem;
+            font-weight: 800;
+            color: #15294D;
+            letter-spacing: 0.5px;
+        }
+        .invoice-doc-type {
+            font-size: 0.875rem;
+            font-weight: 700;
+            color: #D4AF37;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .invoice-details { margin-bottom: 24px; }
+        .invoice-field {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            padding: 8px 0;
+            border-bottom: 1px solid #E2DDD5;
+        }
+        .invoice-field .label { color: #5A6478; font-weight: 500; }
+        .invoice-field .value { color: #1E293B; font-weight: 600; }
+        .invoice-field .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: #8A6D1D;
+            background: #fefbeb;
+            border: 1px solid #fde68a;
+        }
+        .invoice-total {
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 2px solid #15294D;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+        .invoice-total .label {
+            font-size: 0.9rem;
+            color: #5A6478;
+            font-weight: 500;
+        }
+        .invoice-total .value {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 1.5rem;
+            font-weight: 800;
+            color: #D4AF37;
+        }
+        .invoice-footer {
+            margin-top: 24px;
+            padding-top: 16px;
+            border-top: 1px solid #E2DDD5;
+        }
+        .invoice-footer .small {
+            font-size: 0.75rem;
+            color: #5A6478;
+            line-height: 1.6;
+        }
         .form-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
         .form-label {
             font-size: 0.78rem; font-weight: 600; color: var(--color-text-main);
@@ -139,6 +220,12 @@
         }
         .form-label .req { color: var(--color-gold); }
         .input-wrap { position: relative; display: flex; align-items: center; }
+        .paiement-input-ico {
+            position: absolute;
+            left: 14px;
+            color: #94a3b8;
+            width: 20px; height: 20px;
+        }
         .form-control {
             width: 100%;
             padding: 14px 16px 14px 46px;
@@ -159,7 +246,9 @@
             background: var(--color-bg-main);
             box-shadow: 0 0 0 4px rgba(212,175,55,0.12);
         }
-        /* Ligne montant */
+        .form-control:focus + .paiement-input-ico {
+            color: var(--color-gold);
+        }
         .amount-row {
             display: flex; justify-content: space-between; align-items: center;
             padding: 13px 16px;
@@ -177,7 +266,6 @@
             font-size: 1.15rem; font-weight: 800; color: var(--color-gold);
             letter-spacing: 0.5px;
         }
-        /* Bouton valider */
         .btn-pay {
             width: 100%;
             padding: 16px;
@@ -197,7 +285,6 @@
             box-shadow: var(--shadow-btn-hover);
         }
         .btn-pay:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
-        /* Bouton retour */
         .btn-back {
             width: 100%;
             padding: 16px;
@@ -216,19 +303,35 @@
             transform: translateY(-2px);
             box-shadow: var(--shadow-card-hover);
         }
-        /* Texte demande de retrait */
+        .btn-download-invoice {
+            width: 100%;
+            padding: 16px;
+            font-size: 1rem; font-weight: 800;
+            border: none;
+            border-radius: var(--radius-lg);
+            cursor: pointer;
+            transition: all 0.2s;
+            background: var(--color-bg-alt);
+            color: var(--color-text-main);
+            box-shadow: var(--shadow-card);
+            display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+            letter-spacing: 0.3px;
+        }
+        .btn-download-invoice:hover {
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-card-hover);
+        }
         .demande-retrait {
             font-size: 0.78rem; color: var(--color-text-muted);
             margin-top: 14px; text-align: center; line-height: 1.5;
         }
         .demande-retrait strong { color: var(--color-gold); font-weight: 700; }
-        /* Ligne sécurisée */
         .secure-line {
             display: flex; align-items: center; justify-content: center; gap: 6px;
             margin-top: 14px;
             font-size: 0.7rem; color: var(--color-text-muted); font-weight: 500;
         }
-        /* Succès */
+        .secure-line svg { width: 12px; height: 12px; color: var(--color-success); }
         .success-card {
             text-align: center; padding: 80px 24px; max-width: 520px; margin: 0 auto;
         }
@@ -244,25 +347,15 @@
             font-family: 'Playfair Display', Georgia, serif;
             font-size: 1.7rem; font-weight: 800; color: var(--color-gold); margin-bottom: 12px;
         }
-        .success-text { font-size: 0.92rem; color: var(--color-text-muted); margin-bottom: 24px; line-height: 1.6; }
+        .success-text { font-size: 0.92rem; color: #94a3b8; margin-bottom: 24px; line-height: 1.6; }
         .transaction-id {
             display: inline-flex; align-items: center; gap: 10px;
-            font-size: 0.82rem; color: var(--color-text-muted); margin-bottom: 24px;
+            font-size: 0.82rem; color: #94a3b8; margin-bottom: 24px;
             background: rgba(255,255,255,0.03); padding: 10px 16px; border-radius: var(--radius);
             border: 1px dashed var(--color-border);
         }
-        .transaction-id .label { font-weight: 700; color: var(--color-text-muted); text-transform: uppercase; font-size: 0.64rem; letter-spacing: 0.5px; }
+        .transaction-id .label { font-weight: 700; color: #94a3b8; text-transform: uppercase; font-size: 0.64rem; letter-spacing: 0.5px; }
         .transaction-id .value { color: var(--color-gold); font-family: 'Playfair Display', Georgia, serif; font-weight: 800; letter-spacing: 1px; }
-        .btn-reset {
-            display: inline-flex; align-items: center; gap: 8px;
-            padding: 13px 26px; font-size: 0.9rem; font-weight: 700;
-            color: var(--color-gold);
-            background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-hover) 100%);
-            border: none; border-radius: var(--radius); cursor: pointer; text-decoration: none;
-            transition: all 0.2s;
-        }
-        .btn-reset:hover { transform: translateY(-2px); filter: brightness(1.1); }
-        /* Messages d'erreur/succès */
         .alert-error {
             background: #fef2f2; border: 1px solid #fecaca; color: #dc2626;
             padding: 12px 16px; border-radius: var(--radius);
@@ -273,6 +366,15 @@
             padding: 12px 16px; border-radius: var(--radius);
             margin-bottom: 16px; font-size: 0.875rem;
         }
+        @media (max-width: 880px) {
+            .container { padding: 0 16px; }
+            .payment-card { padding: 16px; }
+            .invoice-card { padding: 16px; }
+        }
+        @media (max-width: 520px) {
+            .section-title { font-size: 1.5rem; }
+            .btn-pay, .btn-back, .btn-download-invoice { padding: 12px; font-size: 0.9rem; }
+        }
     </style>
 </head>
 <body>
@@ -281,24 +383,22 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M13 16h-1l-4-4 4-4m3 12l4-4m-4 4L9 6m3 12v-4" />
             </svg>
-            Ce lien de paiement est utilisable plusieurs fois jusqu'à son expiration (24 heures).
+            Ce lien de paiement est utilisable plusieurs fois jusqu'à son expiration (3 heures).
         </div>
 
         <div class="section-header">
             <div class="section-eyebrow">Espace Client • Paiement</div>
             <h1 class="section-title">Paiement — Domiciliation <em>FEDPAWA</em></h1>
-            <p class="section-sub">Réglez votre abonnement en toute sécurité via Mobile Money.</p>
+            <p class="section-sub">Réglez votre abonnement en toute sécurité via virement bancaire.</p>
         </div>
 
         <div class="stepper">
             <div class="step {{ $paymentConfirmed ? 'completed' : 'active' }}">
-                <span class="step-num">1</span>
-                <span>Aperçu du contrat</span>
+                <span class="step-num">1</span><span>Aperçu du contrat</span>
             </div>
             <div class="step-divider"></div>
             <div class="step {{ $paymentConfirmed ? 'completed' : '' }} {{ $paymentStepState === 'sent' || $paymentConfirmed ? 'active' : '' }}">
-                <span class="step-num">2</span>
-                <span>Paiement</span>
+                <span class="step-num">2</span><span>Paiement</span>
             </div>
         </div>
 
@@ -317,21 +417,60 @@
                     <span class="label">Transaction</span>
                     <span class="value">{{ $paymentTransactionId }}</span>
                 </div>
-                <a href="{{ config('app.url', 'https://www.fedpawa.com') }}/souscription/signature-paiement?token={{ $token }}" class="btn-reset">
-                    Passer à la signature électronique
-                </a>
+                <!-- POINT 3: Pas de facture affichée quand confirmé. Bouton télécharger facture à la place -->
+                <button type="button" class="btn-download-invoice" onclick="window.location.href='{{ config('app.url', 'https://www.fedpawa.com') }}/api/payment/{{ $token }}/download-invoice'">
+                    📄 Télécharger la facture
+                </button>
+                <button type="button" class="btn-pay" style="margin-top: 16px;" onclick="window.location.href='{{ config('app.url', 'https://www.fedpawa.com') }}/souscription/signature-paiement?token={{ $flowToken ?? $token }}'">
+                    Procéder à la signature
+                </button>
             </div>
         @else
+            <!-- POINT 9 + POINT 2: Carte facture affichée avant le formulaire, style référence -->
+            <div class="invoice-card">
+                <div class="invoice-header">
+                    <div class="invoice-brand">FEDPAWA</div>
+                    <div class="invoice-doc-type">Facture Proforma</div>
+                </div>
+                <div class="invoice-details">
+                    <div class="invoice-field">
+                        <span class="label">Numéro</span>
+                        <span class="value">FAC-{{ $flowToken ?? $token }}</span>
+                    </div>
+                    <div class="invoice-field">
+                        <span class="label">Service</span>
+                        <span class="value">Domiciliation</span>
+                    </div>
+                    <div class="invoice-field">
+                        <span class="label">Montant</span>
+                        <span class="value">{{ $montant }}</span>
+                    </div>
+                    <div class="invoice-field">
+                        <span class="label">Statut</span>
+                        <span class="badge pending">En attente de paiement</span>
+                    </div>
+                </div>
+                <div class="invoice-total">
+                    <span class="label">Total à payer</span>
+                    <span class="value">{{ $montant }}</span>
+                </div>
+                <div class="invoice-footer">
+                    <p class="small">FEDPAWA CORPORATE SOLUTIONS SARL — NIU: M09261890362B — RCCM: CM-DLA-01-2026-B13-00767</p>
+                </div>
+            </div>
+
             <p class="intro amount-line">
                 Paiement de <strong id="montant-affiche">{{ $montant }}</strong> pour votre dossier de domiciliation.
             </p>
             <p class="intro">
-                Sélectionnez votre opérateur, entrez votre numéro et validez.
+                Entrez votre numéro de téléphone et validez.
             </p>
 
             <div class="payment-card">
                 <div id="error" class="alert-error"></div>
                 <div id="success" class="alert-success"></div>
+
+                <!-- POINT 3: Suppression complète du toggle opérateur -->
 
                 <form id="form-pay">
                     <div class="form-group">
@@ -339,6 +478,10 @@
                             Numéro de téléphone <span class="req">*</span>
                         </label>
                         <div class="input-wrap">
+                            <!-- POINT 4: Icône téléphone ajoutée -->
+                            <svg class="paiement-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                            </svg>
                             <input type="tel" id="telephone" class="form-control"
                                    placeholder="+237 6XX XXX XXX" required value="+237 6">
                         </div>
@@ -366,9 +509,10 @@
                     </div>
                 </form>
 
-                <div style="margin-top: 24; text-align: right;">
+                <div style="margin-top: 24px; text-align: right;">
+                    <!-- POINT 6: Texte corrigé "Retour à la facture" -->
                     <button type="button" class="btn-back" onclick="window.history.back()">
-                        ◀ Retour à l'aperçu
+                        ◀ Retour à la facture
                     </button>
                 </div>
             </div>
@@ -376,7 +520,9 @@
     </div>
 
     <script>
+        // POINT 3: Plus de selectedOperator, plus de selectOperator()
         const token = '{{ $token }}';
+        const flowToken = '{{ $flowToken ?? '' }}';
 
         document.getElementById('form-pay').addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -401,7 +547,7 @@
             }
 
             try {
-                const res = await fetch('/api/v1/payment/' + token + '/pay', {
+                const res = await fetch('/payment/' + token + '/pay', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -409,7 +555,6 @@
                     },
                     body: JSON.stringify({
                         phone: normalized,
-                        operator: 'mtn',
                     }),
                 });
 
@@ -428,10 +573,6 @@
                 successDiv.textContent = 'Paiement confirmé ! Transaction : ' + (data.transaction_id || '—');
                 successDiv.style.display = 'block';
 
-                setTimeout(() => {
-                    window.location.href = '{{ config('app.url', 'https://www.fedpawa.com') }}/payment/' + '{{ $token }}' + '?paid=1';
-                }, 1500);
-
             } catch (err) {
                 errorDiv.textContent = 'Erreur de connexion. Réessayez.';
                 errorDiv.style.display = 'block';
@@ -439,15 +580,6 @@
                 btn.textContent = 'Payer {{ $montant }}';
             }
         });
-
-        // Détecter le paramètre ?paid=1 pour afficher l'état confirmé
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('paid') === '1') {
-            document.querySelector('.payment-card').style.display = 'none';
-            document.querySelector('.success-card').style.display = 'block';
-            document.querySelector('.step:nth-child(3)').classList.add('completed');
-            document.querySelector('.step:nth-child(3)').classList.add('active');
-        }
     </script>
 </body>
 </html>

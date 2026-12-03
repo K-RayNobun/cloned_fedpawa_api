@@ -269,9 +269,9 @@ class SouscriptionNouveauFluxController extends Controller
             'email' => 'required|email|max:255',
         ]);
 
-        // Générer token de paiement (utilisable plusieurs fois, valable 24h)
+        // Générer token de paiement (utilisable plusieurs fois, valable 3h)
         $paymentToken = bin2hex(random_bytes(24));
-        $expiresAt = now()->addHours(24);
+        $expiresAt = now()->addHours(3);
 
         $draft->update([
             'payment_email' => $validated['email'],
@@ -889,15 +889,17 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Le contrat doit être approuvé avant l\'envoi du lien de paiement.'], 400);
         }
 
-        // Générer un jeton de paiement à usage unique (30 minutes)
-        $paymentToken = bin2hex(random_bytes(16));
-        $cacheKey = 'payment_token:' . $paymentToken;
-        Cache::put($cacheKey, [
-            'draft_id' => $draft->id,
-            'created_at' => now()->toIso8601String(),
-        ], now()->addMinutes(30));
+        // Générer un jeton de paiement (utilisable plusieurs fois, valable 3h)
+        $paymentToken = bin2hex(random_bytes(24));
+        $expiresAt = now()->addHours(3);
 
-        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
+        $draft->update([
+            'payment_token' => $paymentToken,
+            'payment_expires_at' => $expiresAt,
+        ]);
+
+        // Lien vers la page de paiement publique /payment/{token}
+        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/payment/' . $paymentToken;
 
         AuditLogger::log(
             'CONTRACT_PAYMENT_LINK_GENERE',
@@ -916,38 +918,7 @@ class SouscriptionNouveauFluxController extends Controller
             'status' => 'payment_link_genere',
             'payment_link' => $paymentLink,
             'montant' => $draft->prix,
-            'message' => 'Lien de paiement généré. Valable 30 minutes.',
-        ]);
-    }
-
-    /** POST /api/v1/souscription-nouveau-flux/payment-link/consume — Consommation du jeton de paiement */
-    public function consumePaymentLink(Request $request): JsonResponse
-    {
-        $input = $request->validate([
-            'token' => 'required|string',
-        ]);
-
-        $cacheKey = 'payment_token:' . $input['token'];
-        $data = Cache::get($cacheKey);
-        if (!$data) {
-            return response()->json(['error' => 'Lien de paiement invalide, expiré ou déjà utilisé.'], 410);
-        }
-
-        // Consommer le jeton (usage unique)
-        Cache::forget($cacheKey);
-
-        $draft = ContractDraft::find($data['draft_id']);
-        if (!$draft) {
-            return response()->json(['error' => 'Dossier introuvable.'], 404);
-        }
-
-        return response()->json([
-            'status' => 'token_consomme',
-            'draft_id' => $draft->id,
-            'flow_token' => $draft->flow_token,
-            'montant' => $draft->prix,
-            'redirect_url' => config('app.url', 'https://www.fedpawa.com') . '/espace-client?tab=paiement&draft=' . $draft->id,
-            'message' => 'Jeton de paiement consommé. Redirection vers le paiement.',
+            'message' => 'Lien de paiement généré. Valable 3 heures.',
         ]);
     }
 
