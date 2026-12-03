@@ -85,7 +85,7 @@ class PaymentLinkController extends Controller
         $phone = $request->input('phone', $draft->contrat_data['telephone'] ?? ($client?->telephone ?? ''));
         $normalizedPhone = $this->normalizePhoneNumber($phone);
         $isTestNumber = $normalizedPhone === '+237672039863';
-        $effectiveAmount = $isTestNumber ? 88 : (float) $prix;
+        $effectiveAmount = $isTestNumber ? 1000 : (float) $prix;
 
         if ($campayEnabled && $effectiveAmount > 0) {
             try {
