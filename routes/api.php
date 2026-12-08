@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\CourierController;
 use App\Http\Controllers\Api\CourrierController;
 use App\Http\Controllers\Api\DashboardController;
+use App\Http\Controllers\Api\FaqController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\KycController;
 use App\Http\Controllers\Api\MailController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Api\PushController;
 use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SouscriptionController;
 use App\Http\Controllers\Api\SouscriptionNouveauFluxController;
+use App\Http\Controllers\Api\TemoignageController;
 use App\Http\Controllers\Api\PaymentLinkController;
 use App\Http\Controllers\Api\SubscriptionFileController;
 use App\Http\Controllers\Api\SignatureController;
@@ -65,7 +67,7 @@ Route::prefix('v1')->group(function (): void {
     // (pas de middleware auth ; exempté CSRF par nature — API stateless).
     Route::post('/webhooks/campay', [WebhookController::class, 'handleCampay']);
 
-    // ===== Section RESEND-MAIL (CONTRAT-MAIL.md §2) — webhook public Resend =====
+    // ===== Section RESEND-MAIL (CONTRAT-MAIL.md §2) — webhook public Resend ====
     Route::post('/webhooks/resend', [ResendWebhookController::class, 'handle']);
     // ===== Fin section RESEND-MAIL (webhook) =====
 
@@ -91,7 +93,6 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/notifications/preferences', [PushController::class, 'updatePreferences']);
     });
     // ===== Fin section PUSH PWA =====
-
 
     Route::middleware('auth:sanctum')->group(function (): void {
         // Tunnel souscription (flux le plus critique) — gating e-mail vérifié (CONTRAT-VERIF.md)
@@ -130,7 +131,6 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/factures', [InvoiceController::class, 'index']);
         Route::get('/factures/{id}/pdf', [InvoiceController::class, 'download'])->whereNumber('id');
     });
-
     // ===== Fin section BE-BUSINESS =====
 
     // ===== Section BE-EDGE (périphérie : contact, support, mail interne,
@@ -186,7 +186,6 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/admin/clients/{id}/details', [AdminController::class, 'clientDetails'])->whereNumber('id');
         });
     });
-
 
     // ===== Section PUBLICATIONS (CONTRAT-PUBLICATIONS.md §3) =====
     Route::get('/publications/non-lues', [PublicationLectureController::class, 'nonLues'])->middleware('auth:sanctum');
@@ -312,24 +311,23 @@ Route::prefix('v1')->group(function (): void {
     Route::middleware(ResolveAdminToken::class)->middleware('auth:sanctum')->group(function (): void {
 
         Route::middleware(CheckAdminRole::class)->group(function (): void {
-
             Route::get('/admin/paiements-virements/en-attente', [PaiementVirementController::class, 'listeEnAttente']);
             Route::get('/admin/paiements-virements/{id}/detail', [PaiementVirementController::class, 'detail']);
-
             Route::post('/admin/paiements-virements/{id}/valider', [PaiementVirementController::class, 'valider']);
-
             Route::post('/admin/paiements-virements/{id}/rejeter', [PaiementVirementController::class, 'rejeter']);
-
         });
 
     });
-
 
     // Consommation des jetons à usage unique (anti-prefetch) — SANS auth (lien public dans l'email)
     Route::post('/souscription/signature-link/consume', [SouscriptionNouveauFluxController::class, 'consumeSignatureLink']);
 
     // Webhook Campay pour confirmation de paiement — PUBLIC (serveur-à-serveur, HMAC vérifié)
     Route::post('/souscription/webhook-campay', [SouscriptionNouveauFluxController::class, 'confirmPayment']);
+
+    // ===== Contenus éditoriaux (témoignages, FAQ) — PUBLIC =====
+    Route::get('/temoignages', [TemoignageController::class, 'index']);
+    Route::get('/faq', [FaqController::class, 'index']);
 
     // ===== Fin section BE-EDGE ====
 });
