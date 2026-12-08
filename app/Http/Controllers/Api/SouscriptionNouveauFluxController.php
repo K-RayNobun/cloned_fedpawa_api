@@ -367,7 +367,7 @@ class SouscriptionNouveauFluxController extends Controller
                     'status' => 'approved',
                     'statut' => 'awaiting_payment',
                     'hash_brouillon' => $hashBrouillon,
-            'message' => 'Contrat approuvé. Étape suivante : signature sur écran.',
+            'message' => 'Contrat approuvé. Étape suivante : paiement.',
         ]);
     }
 
@@ -403,8 +403,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'payment_completed') {
-            return response()->json(['error' => 'Le dossier doit être en statut PAYMENT_COMPLETED.'], 400);
+        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
+            return response()->json(['error' => 'Le dossier doit avoir fait l\'objet d\'un paiement confirmé avant la demande d\'OTP.'], 400);
         }
 
         // Générer l'OTP avec scope 'signature' et TTL 24h (86400s)
@@ -458,13 +458,11 @@ class SouscriptionNouveauFluxController extends Controller
         }
 
         // NIVEAU 2: Vérifier que le paiement est confirmé avant d'autoriser la signature
-        // On n'autorise la signature seulement si le statut est PAID ou EN_ATTENTE_VALIDATION_VIREMENT
-        if (!in_array($draft->statut, ['paid', 'en_attente_validation_virement'])) {
+        // On n'autorise la signature qu'après approbation du brouillon (awaiting_payment) et
+        // paiement initié/confirmé (completed après webhook Campay). L'ancien statut
+        // awaiting_signature n'existe plus dans le flux Preview → Paiement → Signature.
+        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
             return response()->json(['error' => 'La signature n\'est autorisée qu\' après confirmation du paiement.'], 403);
-        }
-
-        if ($draft->statut !== 'awaiting_signature') {
-            return response()->json(['error' => 'Le dossier doit être en statut AWAITING_SIGNATURE.'], 400);
         }
 
         if (!OtpService::verify((int) $draft->client_id, $input['otp'], 'signature')) {
@@ -562,9 +560,9 @@ class SouscriptionNouveauFluxController extends Controller
 
         return response()->json([
             'status' => 'signed',
-            'statut' => 'signed_awaiting_payment',
+            'statut' => 'completed',
             'hash_sha256' => $hashFinal,
-            'message' => 'Contrat signé et scellé. Étape suivante : paiement.',
+            'message' => 'Contrat signé et scellé. Souscription finalisée.',
         ]);
     }
 
