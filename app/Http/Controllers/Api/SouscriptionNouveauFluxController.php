@@ -218,7 +218,7 @@ class SouscriptionNouveauFluxController extends Controller
     public function updateStep(Request $request, int $draftId): JsonResponse
     {
         $input = $request->validate([
-            'current_step' => 'required|in:preview,sign,pay,success',
+            'current_step' => 'required|in:formulaire,preview,sign,pay,success',
         ]);
 
         $draft = ContractDraft::find($draftId);
@@ -229,6 +229,12 @@ class SouscriptionNouveauFluxController extends Controller
         $user = $request->user();
         if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
             return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        }
+
+        // NIVEAU 2: Sécuriser l'accès à l'étape signature
+        // On n'autorise la signature que si le statut est PAID ou EN_ATTENTE_VALIDATION_VIREMENT
+        if ($input['current_step'] === 'sign' && !in_array($draft->statut, ['paid', 'en_attente_validation_virement'])) {
+            return response()->json(['error' => 'L\'accès à la signature n\'est autorisé qu\' après un paiement confirmé ou en attente de validation virement.'], 403);
         }
 
         $draft->update(['current_step' => $input['current_step']]);
@@ -449,6 +455,12 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        // NIVEAU 2: Vérifier que le paiement est confirmé avant d'autoriser la signature
+        // On n'autorise la signature seulement si le statut est PAID ou EN_ATTENTE_VALIDATION_VIREMENT
+        if (!in_array($draft->statut, ['paid', 'en_attente_validation_virement'])) {
+            return response()->json(['error' => 'La signature n\'est autorisée qu\' après confirmation du paiement.'], 403);
         }
 
         if ($draft->statut !== 'awaiting_signature') {
@@ -675,6 +687,23 @@ class SouscriptionNouveauFluxController extends Controller
         return response()->json([
             'status' => 'payment_pending',
             'message' => 'Paiement en attente de confirmation.',
+        ]);
+    }
+
+    /** GET /api/v1/souscription-nouveau-flux/{draftId}/payment-status — Polling endpoint pour Campay */
+    public function paymentStatus(int $draftId): JsonResponse
+    {
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        return response()->json([
+            'status' => $draft->statut,
+            'statut' => $draft->statut,
+            'paiement_transaction_id' => $draft->paiement_transaction_id,
+            'montant' => $draft->prix,
+            'flow_token' => $draft->flow_token,
         ]);
     }
 

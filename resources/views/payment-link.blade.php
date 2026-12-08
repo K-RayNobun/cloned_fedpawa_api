@@ -16,10 +16,10 @@
             --color-primary-hover: #0f1d33;
             --color-on-primary: #ffffff;
             --color-success: #059669;
-            --color-bg-main: #ffffff;
-            --color-bg-alt: #f3f4f6;
-            --color-border: #d1d5db;
-            --color-border-strong: #e5e7eb;
+            --color-bg-main: #1e293b;
+            --color-bg-alt: #0f172a;
+            --color-border: #334155;
+            --color-border-strong: #475569;
             --radius: 8px;
             --radius-lg: 12px;
             --shadow-card: 0 4px 20px rgba(0,0,0,0.08);
@@ -79,7 +79,7 @@
         }
         .section-title em { font-style: italic; color: var(--color-gold); font-weight: 700; }
         .section-sub {
-            font-size: 0.92rem; color: #94a3b8;
+            font-size: 0.92rem; color: var(--color-text-muted);
             max-width: 540px; margin: 0 auto;
         }
         .stepper {
@@ -88,7 +88,7 @@
         }
         .step {
             display: flex; align-items: center; gap: 10px;
-            font-size: 0.78rem; font-weight: 600; color: #94a3b8;
+            font-size: 0.78rem; font-weight: 600; color: var(--color-text-muted);
         }
         .step.active { color: #f8fafc; }
         .step.completed { color: var(--color-success); }
@@ -96,7 +96,7 @@
             width: 28px; height: 28px; border-radius: 50%;
             display: inline-flex; align-items: center; justify-content: center;
             background: #1e293b; border: 1px solid #334155;
-            font-size: 0.78rem; font-weight: 700; color: #94a3b8;
+            font-size: 0.78rem; font-weight: 700; color: var(--color-text-muted);
         }
         .step.active .step-num {
             background: var(--color-primary);
@@ -112,7 +112,7 @@
             margin: 0 10px;
         }
         .intro {
-            font-size: 0.88rem; color: #94a3b8;
+            font-size: 0.88rem; color: var(--color-text-muted);
             margin-bottom: 12px; text-align: center; line-height: 1.6;
         }
         .intro strong { color: var(--color-gold); font-weight: 700; }
@@ -131,13 +131,13 @@
             padding: 24px;
             box-shadow: var(--shadow-card);
         }
-        /* POINT 2: Style facture exactement conforme à la référence /paiement-conseil-fiscal */
+        /* Invoice card — style référence /paiement-conseil-fiscal */
         .invoice-card {
-            background: #fff;
-            border: 1px solid #E2DDD5;
+            background: var(--color-bg-main);
+            border: 1px solid var(--color-border);
             border-radius: 12px;
             padding: 28px 24px;
-            box-shadow: 0 8px 30px rgba(10, 20, 36, 0.10);
+            box-shadow: var(--shadow-card);
             height: fit-content;
             margin-bottom: 24px;
         }
@@ -147,13 +147,13 @@
             align-items: flex-start;
             margin-bottom: 24px;
             padding-bottom: 16px;
-            border-bottom: 2px solid #15294D;
+            border-bottom: 2px solid var(--color-primary);
         }
         .invoice-brand {
             font-family: 'Playfair Display', Georgia, serif;
             font-size: 1.5rem;
             font-weight: 800;
-            color: #15294D;
+            color: var(--color-primary);
             letter-spacing: 0.5px;
         }
         .invoice-doc-type {
@@ -169,31 +169,31 @@
             justify-content: space-between;
             font-size: 0.9rem;
             padding: 8px 0;
-            border-bottom: 1px solid #E2DDD5;
+            border-bottom: 1px solid var(--color-border-strong);
         }
-        .invoice-field .label { color: #5A6478; font-weight: 500; }
-        .invoice-field .value { color: #1E293B; font-weight: 600; }
+        .invoice-field .label { color: var(--color-text-muted); font-weight: 500; }
+        .invoice-field .value { color: var(--color-text-main); font-weight: 600; }
         .invoice-field .badge {
             display: inline-block;
             padding: 4px 10px;
             border-radius: 6px;
             font-size: 0.8rem;
             font-weight: 700;
-            color: #8A6D1D;
-            background: #fefbeb;
-            border: 1px solid #fde68a;
+            color: var(--color-gold);
+            background: rgba(212, 175, 55, 0.1);
+            border: 1px solid var(--color-gold);
         }
         .invoice-total {
             margin-top: 24px;
             padding-top: 16px;
-            border-top: 2px solid #15294D;
+            border-top: 2px solid var(--color-primary);
             display: flex;
             justify-content: space-between;
             align-items: baseline;
         }
         .invoice-total .label {
             font-size: 0.9rem;
-            color: #5A6478;
+            color: var(--color-text-muted);
             font-weight: 500;
         }
         .invoice-total .value {
@@ -205,11 +205,11 @@
         .invoice-footer {
             margin-top: 24px;
             padding-top: 16px;
-            border-top: 1px solid #E2DDD5;
+            border-top: 1px solid var(--color-border-strong);
         }
         .invoice-footer .small {
             font-size: 0.75rem;
-            color: #5A6478;
+            color: var(--color-text-muted);
             line-height: 1.6;
         }
         .form-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
@@ -223,7 +223,7 @@
         .paiement-input-ico {
             position: absolute;
             left: 14px;
-            color: #94a3b8;
+            color: var(--color-text-muted);
             width: 20px; height: 20px;
         }
         .form-control {
@@ -347,24 +347,152 @@
             font-family: 'Playfair Display', Georgia, serif;
             font-size: 1.7rem; font-weight: 800; color: var(--color-gold); margin-bottom: 12px;
         }
-        .success-text { font-size: 0.92rem; color: #94a3b8; margin-bottom: 24px; line-height: 1.6; }
+        .success-text { font-size: 0.92rem; color: var(--color-text-muted); margin-bottom: 24px; line-height: 1.6; }
         .transaction-id {
             display: inline-flex; align-items: center; gap: 10px;
-            font-size: 0.82rem; color: #94a3b8; margin-bottom: 24px;
+            font-size: 0.82rem; color: var(--color-text-muted); margin-bottom: 24px;
             background: rgba(255,255,255,0.03); padding: 10px 16px; border-radius: var(--radius);
             border: 1px dashed var(--color-border);
         }
-        .transaction-id .label { font-weight: 700; color: #94a3b8; text-transform: uppercase; font-size: 0.64rem; letter-spacing: 0.5px; }
+        .transaction-id .label { font-weight: 700; color: var(--color-text-muted); text-transform: uppercase; font-size: 0.64rem; letter-spacing: 0.5px; }
         .transaction-id .value { color: var(--color-gold); font-family: 'Playfair Display', Georgia, serif; font-weight: 800; letter-spacing: 1px; }
         .alert-error {
-            background: #fef2f2; border: 1px solid #fecaca; color: #dc2626;
+            background: rgba(239, 68, 68, 0.1); border: 1px solid var(--color-border-strong); color: var(--color-success);
             padding: 12px 16px; border-radius: var(--radius);
             margin-bottom: 16px; font-size: 0.875rem;
         }
         .alert-success {
-            background: #f0fdf4; border: 1px solid #bbf7d0; color: var(--color-success);
+            background: rgba(30, 125, 79, 0.1); border: 1px solid var(--color-success); color: var(--color-success);
             padding: 12px 16px; border-radius: var(--radius);
             margin-bottom: 16px; font-size: 0.875rem;
+        }
+        /* ====== Paiement par virement bancaire — Toggle et étapes ====== */
+        .payment-method-toggle {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            background: var(--color-bg-alt);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius);
+            padding: 6px;
+        }
+        .method-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: var(--radius);
+            background: transparent;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--color-text-muted);
+            transition: all 0.2s;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+        }
+        .method-btn.active {
+            background: var(--color-primary);
+            color: var(--color-on-primary);
+            box-shadow: var(--shadow-card);
+        }
+        .method-btn .method-icon {
+            width: 18px; height: 18px;
+        }
+        .method-btn.active .method-icon {
+            filter: brightness(0) invert(1);
+        }
+        .virement-banner {
+            background: rgba(212, 175, 55, 0.08);
+            border: 1px solid var(--color-gold);
+            border-radius: var(--radius);
+            padding: 16px;
+            margin-bottom: 24px;
+            display: none;
+        }
+        .virement-banner.visible {
+            display: block;
+        }
+        .invoice-bank {
+            background: var(--color-bg-main);
+            border: 1px solid var(--color-border);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-card);
+        }
+        .invoice-bank h3 {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-size: 1.25rem;
+            color: var(--color-heading);
+            margin-bottom: 16px;
+        }
+        .bank-field {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--color-border-strong);
+            font-size: 0.9rem;
+        }
+        .bank-field .label { color: var(--color-text-muted); font-weight: 500; }
+        .bank-field .value { color: var(--color-text-main); font-weight: 600; font-family: 'Playfair Display', Georgia, serif; }
+        .proof-upload-card {
+            background: var(--color-bg-main);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-lg);
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-card);
+            display: none;
+        }
+        .proof-upload-card.visible {
+            display: block;
+        }
+        .waiting-screen {
+            text-align: center;
+            padding: 80px 24px;
+            max-width: 520px;
+            margin: 0 auto;
+            background: var(--color-bg-main);
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-card);
+            display: none;
+        }
+        .waiting-screen.visible {
+            display: block;
+        }
+        .waiting-icon {
+            width: 64px; height: 64px;
+            border-radius: 50%;
+            border: 2px solid var(--color-gold);
+            display: inline-flex; align-items: center; justify-content: center;
+            margin-bottom: 24px;
+            color: var(--color-gold);
+            font-size: 32px;
+        }
+        .whatsapp-btn {
+            width: 100%;
+            padding: 16px;
+            border: none;
+            border-radius: var(--radius-lg);
+            background: #25D366;
+            color: #ffffff;
+            font-size: 1rem; font-weight: 800;
+            cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+            margin-top: 16px;
+            transition: all 0.2s;
+        }
+        .whatsapp-btn:hover {
+            background: #128C7E;
+            transform: translateY(-2px);
+        }
+        .status-approved {
+            color: var(--color-success);
+            font-weight: 800;
+        }
+        .status-rejected {
+            color: var(--color-success);
+            font-weight: 800;
         }
         @media (max-width: 880px) {
             .container { padding: 0 16px; }
@@ -374,6 +502,7 @@
         @media (max-width: 520px) {
             .section-title { font-size: 1.5rem; }
             .btn-pay, .btn-back, .btn-download-invoice { padding: 12px; font-size: 0.9rem; }
+            .method-btn { font-size: 0.75rem; padding: 10px; gap: 4px; }
         }
     </style>
 </head>
@@ -387,19 +516,8 @@
         </div>
 
         <div class="section-header">
-            <div class="section-eyebrow">Espace Client • Paiement</div>
             <h1 class="section-title">Paiement — Domiciliation <em>FEDPAWA</em></h1>
-            <p class="section-sub">Réglez votre abonnement en toute sécurité via virement bancaire.</p>
-        </div>
-
-        <div class="stepper">
-            <div class="step {{ $paymentConfirmed ? 'completed' : 'active' }}">
-                <span class="step-num">1</span><span>Aperçu du contrat</span>
-            </div>
-            <div class="step-divider"></div>
-            <div class="step {{ $paymentConfirmed ? 'completed' : '' }} {{ $paymentStepState === 'sent' || $paymentConfirmed ? 'active' : '' }}">
-                <span class="step-num">2</span><span>Paiement</span>
-            </div>
+            <p class="section-sub">Réglez votre abonnement en toute sécurité via virement bancaire ou Mobile Money.</p>
         </div>
 
         @if($paymentConfirmed)
@@ -411,13 +529,12 @@
                 </div>
                 <h2 class="success-title">Paiement confirmé</h2>
                 <p class="success-text">
-                    Votre paiement Mobile Money a été effectué avec succès.
+                    Votre paiement a été effectué avec succès.
                 </p>
                 <div class="transaction-id">
                     <span class="label">Transaction</span>
                     <span class="value">{{ $paymentTransactionId }}</span>
                 </div>
-                <!-- POINT 3: Pas de facture affichée quand confirmé. Bouton télécharger facture à la place -->
                 <button type="button" class="btn-download-invoice" onclick="window.location.href='{{ config('app.url', 'https://www.fedpawa.com') }}/api/payment/{{ $token }}/download-invoice'">
                     📄 Télécharger la facture
                 </button>
@@ -426,7 +543,7 @@
                 </button>
             </div>
         @else
-            <!-- POINT 9 + POINT 2: Carte facture affichée avant le formulaire, style référence -->
+            <!-- Carte facture affichée avant le formulaire, style référence -->
             <div class="invoice-card">
                 <div class="invoice-header">
                     <div class="invoice-brand">FEDPAWA</div>
@@ -463,67 +580,190 @@
                 Paiement de <strong id="montant-affiche">{{ $montant }}</strong> pour votre dossier de domiciliation.
             </p>
             <p class="intro">
-                Entrez votre numéro de téléphone et validez.
+                Choisissez votre moyen de paiement et validez.
             </p>
+
+            <!-- Toggle Mobile Money / Virement bancaire -->
+            <div class="payment-method-toggle">
+                <button type="button" class="method-btn active" id="method-mtn" onclick="selectMethod('mtn')">
+                    <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                    </svg>
+                    Mobile Money
+                </button>
+                <button type="button" class="method-btn" id="method-virement" onclick="selectMethod('virement')">
+                    <svg class="method-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="11" width="18" height="11" rx="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    Virement bancaire
+                </button>
+            </div>
 
             <div class="payment-card">
                 <div id="error" class="alert-error"></div>
                 <div id="success" class="alert-success"></div>
 
-                <!-- POINT 3: Suppression complète du toggle opérateur -->
+                <!-- ÉTAPE MOBILE MONEY -->
+                <div id="section-mobile-money">
+                    <form id="form-pay">
+                        <div class="form-group">
+                            <label class="form-label" for="telephone">
+                                Numéro de téléphone <span class="req">*</span>
+                            </label>
+                            <div class="input-wrap">
+                                <svg class="paiement-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                                </svg>
+                                <input type="tel" id="telephone" class="form-control"
+                                       placeholder="+237 6XX XXX XXX" required value="+237 6">
+                            </div>
+                        </div>
 
-                <form id="form-pay">
-                    <div class="form-group">
-                        <label class="form-label" for="telephone">
-                            Numéro de téléphone <span class="req">*</span>
-                        </label>
-                        <div class="input-wrap">
-                            <!-- POINT 4: Icône téléphone ajoutée -->
-                            <svg class="paiement-input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                        <div class="amount-row">
+                            <span class="amount-row-label">Montant</span>
+                            <span class="amount-row-value" id="montant-input">{{ $montant }}</span>
+                        </div>
+
+                        <button type="submit" id="btn-pay" class="btn-pay">
+                            Payer {{ $montant }}
+                        </button>
+
+                        <p class="demande-retrait">
+                            Vous recevrez une <strong>demande de retrait</strong> sur ce numéro à valider.
+                        </p>
+
+                        <div class="secure-line">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="11" width="18" height="11" rx="2" />
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                             </svg>
-                            <input type="tel" id="telephone" class="form-control"
-                                   placeholder="+237 6XX XXX XXX" required value="+237 6">
+                            Paiement chiffré · SSL/TLS
+                        </div>
+                    </form>
+                </div>
+
+                <!-- ÉTAPE VIREMENT BANCAIRE -->
+                <div id="section-virement" style="display: none;">
+                    <!-- ÉTAPE 1 : Infos bancaires -->
+                    <div class="invoice-bank">
+                        <h3>🏦 Informations bancaires — FEDPAWA</h3>
+                        <div class="bank-field">
+                            <span class="label">Titulaire du compte</span>
+                            <span class="value" id="bank-titulaire">—</span>
+                        </div>
+                        <div class="bank-field">
+                            <span class="label">Numéro de compte / IBAN</span>
+                            <span class="value" id="bank-compte">—</span>
+                        </div>
+                        <div class="bank-field">
+                            <span class="label">Code BIC / SWIFT</span>
+                            <span class="value" id="bank-bic">—</span>
+                        </div>
+                        <div class="bank-field">
+                            <span class="label">Nom de la banque</span>
+                            <span class="value" id="bank-nom">—</span>
+                        </div>
+                        <div class="bank-field">
+                            <span class="label">Devise du compte</span>
+                            <span class="value" id="bank-devise">XAF</span>
+                        </div>
+                        <div class="bank-field">
+                            <span class="label">Montant à payer</span>
+                            <span class="value" id="bank-montant">{{ $montant }}</span>
                         </div>
                     </div>
 
-                    <div class="amount-row">
-                        <span class="amount-row-label">Montant</span>
-                        <span class="amount-row-value" id="montant-input">{{ $montant }}</span>
-                    </div>
-
-                    <button type="submit" id="btn-pay" class="btn-pay">
-                        Payer {{ $montant }}
-                    </button>
-
-                    <p class="demande-retrait">
-                        Vous recevrez une <strong>demande de retrait</strong> sur ce numéro à valider.
+                    <p class="intro" style="text-align: center; margin-bottom: 16px;">
+                        <strong>Étape 2 :</strong> Effectuez le virement hors application, depuis votre application bancaire.
                     </p>
 
-                    <div class="secure-line">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <rect x="3" y="11" width="18" height="11" rx="2" />
-                            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                        </svg>
-                        Paiement chiffré · SSL/TLS
+                    <!-- ÉTAPE 3 : Upload preuve + infos authentification -->
+                    <div class="proof-upload-card" id="proof-upload-card">
+                        <h4 style="font-family:'Playfair Display',Georgia,serif; font-size:1.1rem; color:var(--color-primary); margin-bottom:16px;">
+                            📄 Déclarez votre virement
+                        </h4>
+                        <form id="form-preuve" style="display:flex; flex-direction:column; gap:14px;">
+                            <div class="form-group">
+                                <label class="form-label" for="preuve">
+                                    Preuve de virement (screenshot ou reçu PDF) <span class="req">*</span>
+                                </label>
+                                <input type="file" id="preuve" name="preuve" accept="image/*,.pdf" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="titulaire_compte">
+                                    Nom complet du titulaire du compte émetteur <span class="req">*</span>
+                                </label>
+                                <input type="text" id="titulaire_compte" name="titulaire_compte"
+                                       placeholder="Nom et prénom du titulaire" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="banque_origine">
+                                    Nom de la banque émettrice <span class="req">*</span>
+                                </label>
+                                <input type="text" id="banque_origine" name="banque_origine"
+                                       placeholder="Nom de votre banque" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="derniers_chiffres_compte">
+                                    4 derniers chiffres du compte / IBAN émetteur <span class="req">*</span>
+                                </label>
+                                <input type="text" id="derniers_chiffres_compte" name="derniers_chiffres_compte"
+                                       placeholder="XXXX" maxlength="4" required>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="reference_transaction">
+                                    Référence de transaction / Trace ID <span class="req">*</span>
+                                </label>
+                                <input type="text" id="reference_transaction" name="reference_transaction"
+                                       placeholder="Référence du virement" required>
+                            </div>
+                            <button type="submit" id="btn-upload-preuve" class="btn-pay">
+                                Envoyer la preuve de virement
+                            </button>
+                            <p class="demande-retrait" style="margin-top:12px; font-size:0.75rem;">
+                                Votre preuve sera vérifiée par notre équipe. Vous recevrez une confirmation par e-mail.
+                            </p>
+                        </form>
                     </div>
-                </form>
 
-                <div style="margin-top: 24px; text-align: right;">
-                    <!-- POINT 6: Texte corrigé "Retour à la facture" -->
-                    <button type="button" class="btn-back" onclick="window.history.back()">
-                        ◀ Retour à la facture
-                    </button>
+                    <!-- ÉTAPE 4 : Écran d'attente -->
+                    <div class="waiting-screen" id="waiting-screen">
+                        <div class="waiting-icon">⏳</div>
+                        <h2 style="font-family:'Playfair Display',Georgia,serif; font-size:1.4rem; color:var(--color-primary); margin-bottom:12px;">
+                            En attente de confirmation
+                        </h2>
+                        <p class="success-text" style="margin-bottom:24px;">
+                            Votre preuve de virement a été transmise. Nous vérifions les informations et reviendrons vers vous sous peu.
+                        </p>
+                        <p class="status-approved" id="status-msg" style="margin-bottom:16px;"></p>
+                        <a href="https://wa.me/237672039863" class="whatsapp-btn" target="_blank">
+                            💬 Contacter le support via WhatsApp
+                        </a>
+                    </div>
                 </div>
             </div>
         @endif
     </div>
 
     <script>
-        // POINT 3: Plus de selectedOperator, plus de selectOperator()
-        const token = '{{ $token }}';
-        const flowToken = '{{ $flowToken ?? '' }}';
+        // Sélection du moyen de paiement
+        let selectedMethod = 'mtn';
 
+        function selectMethod(method) {
+            selectedMethod = method;
+            document.querySelectorAll('.method-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.getElementById('method-' + method).classList.add('active');
+
+            document.getElementById('section-mobile-money').style.display =
+                method === 'mtn' ? 'block' : 'none';
+            document.getElementById('section-virement').style.display =
+                method === 'virement' ? 'block' : 'none';
+        }
+
+        // Soumission paiement Mobile Money
         document.getElementById('form-pay').addEventListener('submit', async (e) => {
             e.preventDefault();
             const btn = document.getElementById('btn-pay');
@@ -547,7 +787,7 @@
             }
 
             try {
-                const res = await fetch('/payment/' + token + '/pay', {
+                const res = await fetch('/payment/' + '{{ $token }}' + '/pay', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -579,6 +819,81 @@
                 btn.disabled = false;
                 btn.textContent = 'Payer {{ $montant }}';
             }
+        });
+
+        // Upload preuve de virement
+        document.getElementById('form-preuve').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('btn-upload-preuve');
+            const errorDiv = document.getElementById('error');
+            const successDiv = document.getElementById('success');
+
+            errorDiv.style.display = 'none';
+            errorDiv.textContent = '';
+            successDiv.style.display = 'none';
+            btn.disabled = true;
+            btn.textContent = 'Envoi en cours…';
+
+            const formData = new FormData(document.getElementById('form-preuve'));
+
+            try {
+                const res = await fetch('/payment/' + '{{ $token }}' + '/paiement-virement/preuve', {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                    },
+                    body: formData,
+                });
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    errorDiv.textContent = data.error || 'Erreur lors de l\'envoi de la preuve.';
+                    errorDiv.style.display = 'block';
+                    btn.disabled = false;
+                    btn.textContent = 'Envoyer la preuve de virement';
+                    return;
+                }
+
+                // Passer à l'étape 4 : écran d'attente
+                document.getElementById('proof-upload-card').style.display = 'none';
+                document.getElementById('waiting-screen').classList.add('visible');
+
+                btn.disabled = false;
+                btn.textContent = 'Envoyer la preuve de virement';
+
+            } catch (err) {
+                errorDiv.textContent = 'Erreur de connexion. Réessayez.';
+                errorDiv.style.display = 'block';
+                btn.disabled = false;
+                btn.textContent = 'Envoyer la preuve de virement';
+            }
+        });
+
+        // Charger les infos bancaires quand on sélectionne le virement
+        document.addEventListener('DOMContentLoaded', function() {
+            fetch('/payment/' + '{{ $token }}' + '/paiement-virement/init', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({
+                    montant: '{{ $montant }}',
+                    devise: 'XAF',
+                }),
+            }).then(res => res.json()).then(data => {
+                if (data.infos_bancaires) {
+                    document.getElementById('bank-titulaire').textContent = data.infos_bancaires.nom_titulaire;
+                    document.getElementById('bank-compte').textContent = data.infos_bancaires.numero_compte;
+                    document.getElementById('bank-bic').textContent = data.infos_bancaires.bic_swift;
+                    document.getElementById('bank-nom').textContent = data.infos_bancaires.nom_banque;
+                    document.getElementById('bank-devise').textContent = data.infos_bancaires.devise;
+                    document.getElementById('bank-montant').textContent = data.montant;
+                }
+            }).catch(err => {
+                console.warn('Impossible de charger les infos bancaires:', err);
+            });
         });
     </script>
 </body>
