@@ -372,6 +372,23 @@ class SouscriptionNouveauFluxController extends Controller
             'otp_verified_at' => now(),
         ]);
 
+        // FIX "Mes contrats" : le contrat signé doit apparaître dans l'espace
+        // client (table contrats lue par la page Mes Contrats). Sans cette
+        // insertion, un dossier completed restait invisible côté client.
+        if ($dejaPaye) {
+            try {
+                DB::table('contrats')->insert([
+                    'client_id' => (int) $draft->client_id,
+                    'type' => 'domiciliation',
+                    'fichier' => $signedPath,
+                    'date_signature' => now()->format('Y-m-d H:i:s'),
+                    'empreinte_sha256' => $hashFinal,
+                ]);
+            } catch (\Throwable $contratEx) {
+                Log::warning('Insertion du contrat signé dans `contrats` échouée : ' . $contratEx->getMessage());
+            }
+        }
+
         AuditLogger::log(
             'CONTRACT_SIGNE_SCelle',
             (int) $draft->client_id,
@@ -685,7 +702,7 @@ class SouscriptionNouveauFluxController extends Controller
                     'ip_signature' => $draft->ip_address,
                     'horodatage_signature' => $draft->otp_verified_at?->format('d/m/Y H:i:s') ?? '—',
                     'hash_sha256' => $draft->hash_sha256,
-                    'lien_espace_client' => config('app.url', 'https://www.fedpawa.com') . '/espace-client?tab=contrats',
+                    'lien_espace_client' => $this->frontUrl('espace-client?tab=contrats'),
                 ]
             );
         } catch (\Throwable $e) {
@@ -784,7 +801,7 @@ class SouscriptionNouveauFluxController extends Controller
             'created_at' => now()->toIso8601String(),
         ], now()->addMinutes(30));
 
-        $signatureLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/signature/' . $signatureToken;
+        $signatureLink = $this->frontUrl('souscription-nouveau-flux/signature/' . $signatureToken);
 
         AuditLogger::log(
             'CONTRACT_EMAIL_COLLECTE',
@@ -827,7 +844,7 @@ class SouscriptionNouveauFluxController extends Controller
             'created_at' => now()->toIso8601String(),
         ], now()->addMinutes(30));
 
-        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
+        $paymentLink = $this->frontUrl('souscription-nouveau-flux/paiement/' . $paymentToken);
 
         AuditLogger::log(
             'CONTRACT_PAYMENT_LINK_GENERE',
@@ -848,6 +865,15 @@ class SouscriptionNouveauFluxController extends Controller
             'montant' => $draft->prix,
             'message' => 'Lien de paiement généré. Valable 30 minutes.',
         ]);
+    }
+
+
+    /** URL du frontend (liens e-mail : la page paiement/signature vit côté front). */
+    private function frontUrl(string $path = ''): string
+    {
+        $base = rtrim(env('FRONTEND_URL', config('app.url', 'https://www.fedpawa.com')), '/');
+
+        return $base . '/' . ltrim($path, '/');
     }
 
     /** POST /api/v1/souscription/{draftId}/payment-email — Étape 2.a : e-mail privé -> lien de paiement */
@@ -878,7 +904,7 @@ class SouscriptionNouveauFluxController extends Controller
             'created_at' => now()->toIso8601String(),
         ], now()->addMinutes(30));
 
-        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
+        $paymentLink = $this->frontUrl('souscription-nouveau-flux/paiement/' . $paymentToken);
 
         $sent = false;
         try {
@@ -937,7 +963,7 @@ class SouscriptionNouveauFluxController extends Controller
             'draft_id' => $draft->id,
             'flow_token' => $draft->flow_token,
             'montant' => $draft->prix,
-            'redirect_url' => config('app.url', 'https://www.fedpawa.com') . '/espace-client?tab=paiement&draft=' . $draft->id,
+            'redirect_url' => $this->frontUrl('espace-client?tab=paiement&draft=' . $draft->id),
             'message' => 'Jeton de paiement consommé. Redirection vers le paiement.',
         ]);
     }

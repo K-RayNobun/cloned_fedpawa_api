@@ -52,7 +52,7 @@ class PushService
     ];
 
     /** Types valides (colonne notification_events.type) : legacy + catalogue. */
-    public const TYPES = ['facture', 'courrier', 'kyc', 'ticket', 'abonnement', 'systeme', 'contrat_scelle', 'contrat_signe', 'dossier_statut', 'facture_emise', 'paiement_recu', 'ticket_reponse', 'courrier_recu', 'compte_securite'];
+    public const TYPES = ['facture', 'courrier', 'kyc', 'ticket', 'abonnement', 'systeme', 'contrat_scelle', 'contrat_signe', 'contrat_completed', 'paiement_confirme', 'nouveau_contrat_signe', 'dossier_statut', 'facture_emise', 'paiement_recu', 'ticket_reponse', 'courrier_recu', 'compte_securite'];
 
     /**
      * Notifie un client pour un type du catalogue :
