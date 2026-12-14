@@ -228,8 +228,12 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'awaiting_signature') {
-            return response()->json(['error' => 'Le dossier doit être en statut AWAITING_SIGNATURE.'], 400);
+        // Workflow attendu : paiement (étape 2) AVANT signature (étape 3).
+        // La signature reste possible dans les deux ordres :
+        // - awaiting_signature        : signature avant paiement (flux alternatif)
+        // - paid_awaiting_signature   : paiement confirmé, signature en attente (flux nominal)
+        if (! in_array($draft->statut, ['awaiting_signature', 'paid_awaiting_signature'], true)) {
+            return response()->json(['error' => 'Le dossier doit être en attente de signature (AWAITING_SIGNATURE ou PAID_AWAITING_SIGNATURE).'], 400);
         }
 
         // Générer l'OTP avec scope 'signature' et TTL 24h (86400s)
@@ -282,8 +286,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'awaiting_signature') {
-            return response()->json(['error' => 'Le dossier doit être en statut AWAITING_SIGNATURE.'], 400);
+        if (! in_array($draft->statut, ['awaiting_signature', 'paid_awaiting_signature'], true)) {
+            return response()->json(['error' => 'Le dossier doit être en attente de signature (AWAITING_SIGNATURE ou PAID_AWAITING_SIGNATURE).'], 400);
         }
 
         if (!OtpService::verify((int) $draft->client_id, $input['otp'], 'signature')) {
@@ -357,8 +361,12 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
         $currentHash = hash('sha256', ($previousHash ?? '') . $currentPayload);
 
+        // Le paiement a déjà été confirmé (flux nominal paiement → signature)
+        // : la signature est la dernière étape, le dossier est donc COMPLETED.
+        $dejaPaye = $draft->statut === 'paid_awaiting_signature';
+
         $draft->update([
-            'statut' => 'signed_awaiting_payment',
+            'statut' => $dejaPaye ? 'completed' : 'signed_awaiting_payment',
             'hash_sha256' => $hashFinal,
             'signed_pdf_path' => $signedPath,
             'otp_verified_at' => now(),
@@ -379,6 +387,26 @@ class SouscriptionNouveauFluxController extends Controller
 
         OtpService::clear((int) $draft->client_id, 'signature');
 
+        if ($dejaPaye) {
+            // Fin du flux nominal : preuve au client + notification interne + push félicitations.
+            $this->sendProofEmail($draft);
+            $this->notifyFedpawaInternal($draft);
+            $this->push->notifyEvent(
+                (int) $draft->client_id,
+                'contrat_completed',
+                'Souscription finalisée',
+                'Félicitations ! Votre paiement est confirmé et votre contrat est signé. Votre service est activé.',
+                '/espace-client?tab=contrats'
+            );
+
+            return response()->json([
+                'status' => 'signed_completed',
+                'statut' => 'completed',
+                'hash_sha256' => $hashFinal,
+                'message' => 'Félicitations ! Contrat signé et paiement confirmé. Votre service est activé.',
+            ]);
+        }
+
         return response()->json([
             'status' => 'signed',
             'statut' => 'signed_awaiting_payment',
@@ -387,7 +415,7 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
-    /** POST /api/v1/souscription-nouveau-flux/{draftId}/pay — Étape 4 : paiement Campay */
+    /** POST /api/v1/souscription-nouveau-flux/{draftId}/pay — Étape 2 : paiement Campay (avant signature) */
     public function processPayment(Request $request, int $draftId): JsonResponse
     {
         $draft = ContractDraft::find($draftId);
@@ -395,19 +423,42 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'signed_awaiting_payment') {
-            return response()->json(['error' => 'Le contrat doit être signé avant le paiement.'], 400);
+        // Workflow nominal : paiement (étape 2) AVANT signature (étape 3).
+        // - awaiting_signature      : contrat approuvé, pas encore payé
+        // - signed_awaiting_payment : flux alternatif signature avant paiement
+        if (! in_array($draft->statut, ['awaiting_signature', 'signed_awaiting_payment', 'paid_awaiting_signature'], true)) {
+            return response()->json(['error' => 'Le contrat doit être approuvé avant le paiement.'], 400);
         }
+
+        $input = $request->validate([
+            // Numéro saisi par le client sur la page de paiement (Mobile Money).
+            'telephone' => 'sometimes|string',
+            'phone' => 'sometimes|string',
+            'operateur' => 'sometimes|string',
+            'operator' => 'sometimes|string',
+        ]);
 
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
+        $paiementSimultaneConfirme = false;
 
         if ($campayEnabled && $draft->prix > 0) {
             try {
                 $client = Client::find((int) $draft->client_id);
-                $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
+                // Priorité au numéro saisi par le client (formulaire de paiement),
+                // puis au numéro du dossier, puis au numéro du compte.
+                $phone = trim((string) ($input['telephone'] ?? $input['phone'] ?? ''))
+                    ?: ($draft->contrat_data['telephone'] ?? ($client?->telephone ?? ''));
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
+
+                // Numéro de test (ou Campay) : confirmation SYNCHRONE de la
+                // collecte — le dossier passe directement en attente de
+                // signature, sans attendre un webhook qui ne viendra jamais
+                // pour une collecte déjà validée.
+                if (strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL') {
+                    $paiementSimultaneConfirme = true;
+                }
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
                 return response()->json([
@@ -416,10 +467,16 @@ class SouscriptionNouveauFluxController extends Controller
             }
         } elseif (!$campayEnabled) {
             $transactionId = 'DEMO-DRAFT-' . $draft->id;
+            $paiementSimultaneConfirme = true; // mode démo : validation immédiate
         }
 
         $draft->update([
             'paiement_transaction_id' => $transactionId,
+            // Paiement confirmé synchrone : signature en attente ; sinon le
+            // webhook Campay fera la transition.
+            'statut' => $paiementSimultaneConfirme
+                ? ($draft->statut === 'signed_awaiting_payment' ? 'completed' : 'paid_awaiting_signature')
+                : $draft->statut,
         ]);
 
         AuditLogger::log(
@@ -435,12 +492,44 @@ class SouscriptionNouveauFluxController extends Controller
             ])
         );
 
+        if ($paiementSimultaneConfirme && $draft->statut === 'paid_awaiting_signature') {
+            AuditLogger::log(
+                'CONTRACT_PAIEMENT_CONFIRME',
+                (int) $draft->client_id,
+                'client',
+                json_encode([
+                    'flow_token' => $draft->flow_token,
+                    'transaction_id' => $transactionId,
+                    'montant' => $draft->prix,
+                    'statut_final' => 'paid_awaiting_signature',
+                    'ip' => $request->ip(),
+                    'timestamp_utc' => now()->toIso8601String(),
+                ])
+            );
+
+            $this->push->notifyEvent(
+                (int) $draft->client_id,
+                'paiement_confirme',
+                'Paiement confirmé',
+                'Votre paiement a bien été reçu. Dernière étape : la signature de votre contrat.',
+                '/espace-client?tab=contrats'
+            );
+
+            return response()->json([
+                'status' => 'payment_completed',
+                'statut' => 'paid_awaiting_signature',
+                'transaction_id' => $transactionId,
+                'montant' => $draft->prix,
+                'message' => 'Paiement confirmé. Dernière étape : la signature de votre contrat.',
+            ]);
+        }
+
         return response()->json([
             'status' => 'payment_initiated',
-            'statut' => 'signed_awaiting_payment',
+            'statut' => $draft->statut,
             'transaction_id' => $transactionId,
             'montant' => $draft->prix,
-            'message' => 'Paiement initié. Une fois confirmé, le dossier passe en COMPLETED.',
+            'message' => 'Paiement initié. Vous recevrez une demande de retrait à valider sur votre téléphone.',
         ]);
     }
 
@@ -468,8 +557,12 @@ class SouscriptionNouveauFluxController extends Controller
         }
 
         if ($statut === 'SUCCESSFUL' || $statut === 'recu' || $statut === 'paid') {
+            // Dossier déjà signé (flux alternatif signature → paiement)
+            // : tout est terminé. Sinon (flux nominal paiement → signature)
+            // : on attend la signature du client avant la clôture.
+            $dejaSigne = in_array($draft->statut, ['signed_awaiting_payment'], true);
             $draft->update([
-                'statut' => 'completed',
+                'statut' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
                 'paiement_transaction_id' => $transactionId,
             ]);
 
@@ -481,25 +574,31 @@ class SouscriptionNouveauFluxController extends Controller
                     'flow_token' => $draft->flow_token,
                     'transaction_id' => $transactionId,
                     'montant' => $draft->prix,
-                    'statut_final' => 'completed',
+                    'statut_final' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
                     'timestamp_utc' => now()->toIso8601String(),
                 ])
             );
 
-            $this->sendProofEmail($draft);
-            $this->notifyFedpawaInternal($draft);
+            if ($dejaSigne) {
+                $this->sendProofEmail($draft);
+                $this->notifyFedpawaInternal($draft);
+            }
 
             $this->push->notifyEvent(
                 (int) $draft->client_id,
-                'contrat_completed',
-                'Souscription finalisée',
-                'Votre contrat est signé et votre paiement est confirmé. Votre service est activé.',
+                'paiement_confirme',
+                'Paiement confirmé',
+                $dejaSigne
+                    ? 'Votre paiement est confirmé et votre contrat signé. Votre service est activé.'
+                    : 'Votre paiement a bien été reçu. Dernière étape : la signature de votre contrat.',
                 '/espace-client?tab=contrats'
             );
 
             return response()->json([
-                'status' => 'completed',
-                'message' => 'Paiement confirmé. Contrat signé et service activé.',
+                'status' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
+                'message' => $dejaSigne
+                    ? 'Paiement confirmé. Contrat signé et service activé.'
+                    : 'Paiement confirmé. Dernière étape : signature du contrat.',
             ]);
         }
 
@@ -517,7 +616,7 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'signed_awaiting_payment') {
+        if (! in_array($draft->statut, ['signed_awaiting_payment'], true)) {
             return response()->json(['error' => 'Ce dossier n\'est pas en attente de paiement.'], 404);
         }
 
