@@ -69,6 +69,13 @@ class NotificationService
 
     private function isConfigured(): bool
     {
+        // Bypass local (recette) : MAIL_MAILER=log + MAIL_LOG_BYPASS=1 —
+        // les e-mails partent dans storage/logs/laravel.log et sont lus par
+        // la boîte mail de test. Jamais actif en production (flag absent).
+        if (config('mail.default') === 'log' && env('MAIL_LOG_BYPASS') == '1') {
+            return true;
+        }
+
         $mailer = (string) config('mail.default', '');
         // Laravel 11+ : l'hôte vit dans mail.mailers.smtp.host (pas mail.host)
         $host = (string) (config('mail.mailers.smtp.host') ?? config('mail.host', ''));
@@ -172,6 +179,19 @@ class NotificationService
             $email,
             'Votre code de réinitialisation FEDPAWA',
             'Votre code de réinitialisation est : <strong>'.htmlspecialchars($code)."</strong><br>Il expire dans 15 minutes. Si n'êtes pas à l'origine de cette demande, ignorez cet e-mail."
+        );
+    }
+
+    public function sendPaymentLink(string $email, string $lien, float $montant): bool
+    {
+        return $this->send(
+            $email,
+            'Votre lien de paiement FEDPAWA',
+            'Bonjour,<br><br>Votre lien de paiement est disponible (valable 30 minutes) :<br><br>'
+            .'<a href="'.htmlspecialchars($lien, ENT_QUOTES, 'UTF-8').'">'.htmlspecialchars($lien, ENT_QUOTES, 'UTF-8').'</a><br><br>'
+            .'Montant à payer : '.number_format($montant, 0, ',', ' ').' FCFA<br><br>'
+            .'Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur.<br><br>'
+            .'FEDPAWA Corporate Solutions'
         );
     }
 

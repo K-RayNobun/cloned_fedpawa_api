@@ -850,6 +850,67 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
+    /** POST /api/v1/souscription/{draftId}/payment-email — Étape 2.a : e-mail privé -> lien de paiement */
+    public function paymentEmail(Request $request, int $draftId): JsonResponse
+    {
+        $input = $request->validate([
+            'email' => 'required|email|max:255',
+        ]);
+
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        // Flux nominal (paiement AVANT signature) : le dossier est en attente
+        // de signature/paiement. L'ancien flux alternatif (signé puis payé)
+        // reste accepté pour compatibilité.
+        if (! in_array($draft->statut, ['awaiting_signature', 'awaiting_email', 'signed_awaiting_payment'], true)) {
+            return response()->json(['error' => "Le dossier n'est pas en attente de paiement."], 400);
+        }
+
+        $draft->update(['payer_email' => $input['email']]);
+
+        // Jeton de paiement à usage unique (30 minutes)
+        $paymentToken = bin2hex(random_bytes(16));
+        Cache::put('payment_token:' . $paymentToken, [
+            'draft_id' => $draft->id,
+            'created_at' => now()->toIso8601String(),
+        ], now()->addMinutes(30));
+
+        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
+
+        $sent = false;
+        try {
+            $sent = $this->notifier->sendPaymentLink($input['email'], $paymentLink, (float) $draft->prix);
+        } catch (\Throwable $mailEx) {
+            Log::warning('Échec envoi lien de paiement : ' . $mailEx->getMessage());
+        }
+
+        AuditLogger::log(
+            'CONTRACT_PAYMENT_EMAIL_ENVOYE',
+            (int) $draft->client_id,
+            'client',
+            json_encode([
+                'flow_token' => $draft->flow_token,
+                'payer_email' => $input['email'],
+                'payment_token' => $paymentToken,
+                'montant' => $draft->prix,
+                'mail_envoye' => $sent,
+                'ip' => $request->ip(),
+                'timestamp_utc' => now()->toIso8601String(),
+            ])
+        );
+
+        return response()->json([
+            'status' => 'payment_email_envoye',
+            'email' => $input['email'],
+            'montant' => $draft->prix,
+            'payment_link' => $paymentLink,
+            'message' => 'Lien de paiement envoyé par e-mail (valable 30 minutes).',
+        ]);
+    }
+
     /** POST /api/v1/souscription-nouveau-flux/payment-link/consume — Consommation du jeton de paiement */
     public function consumePaymentLink(Request $request): JsonResponse
     {
