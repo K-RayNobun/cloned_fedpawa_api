@@ -142,8 +142,33 @@ class SouscriptionNouveauFluxController extends Controller
             'session_id' => $draft->session_id,
             'paiement_transaction_id' => $draft->paiement_transaction_id,
             'otp_verified_at' => $draft->otp_verified_at,
+            'current_step' => $draft->current_step,
             'created_at' => $draft->created_at,
             'updated_at' => $draft->updated_at,
+        ]);
+    }
+
+    /** POST /api/v1/souscription/{draftId}/step — persiste l'étape courante du flux (reprise après reconnexion) */
+    public function saveStep(Request $request, int $draftId): JsonResponse
+    {
+        $allowed = ['formulaire', 'preview', 'payment', 'pay', 'sign', 'success'];
+        $step = (string) $request->input('current_step', '');
+        if (! in_array($step, $allowed, true)) {
+            return response()->json(['error' => 'Étape invalide.'], 422);
+        }
+
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        $draft->current_step = $step;
+        $draft->save();
+
+        return response()->json([
+            'status' => 'ok',
+            'draft_id' => $draft->id,
+            'current_step' => $step,
         ]);
     }
 

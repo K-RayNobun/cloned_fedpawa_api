@@ -29,6 +29,9 @@ class PushService
     public const EVENT_TYPES = [
         'contrat_scelle',
         'contrat_signe',
+        'contrat_completed',
+        'paiement_confirme',
+        'nouveau_contrat_signe',
         'dossier_statut',
         'facture_emise',
         'paiement_recu',
@@ -42,6 +45,9 @@ class PushService
     public const EVENT_LABELS = [
         'contrat_scelle' => 'Contrat scellé',
         'contrat_signe' => 'Contrat signé',
+        'contrat_completed' => 'Contrat finalisé',
+        'paiement_confirme' => 'Paiement confirmé',
+        'nouveau_contrat_signe' => 'Nouveau contrat signé',
         'dossier_statut' => 'Statut du dossier',
         'facture_emise' => 'Facture émise',
         'paiement_recu' => 'Paiement reçu',

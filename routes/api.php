@@ -297,6 +297,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/{draftId}/request-otp', [SouscriptionNouveauFluxController::class, 'requestSignatureOtp']);
             Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink']);
             Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment']);
+            Route::post('/{draftId}/step', [SouscriptionNouveauFluxController::class, 'saveStep']);
             Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init']);
             Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve']);
             Route::get('/{draftId}/paiement-virement/status', [PaiementVirementController::class, 'status']);
