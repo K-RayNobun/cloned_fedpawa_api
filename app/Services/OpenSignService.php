@@ -37,7 +37,23 @@ class OpenSignService
 
     public function isConfigured(): bool
     {
+        // Bypass local (tests sans instance OpenSign) : flag OPENSIGN_STUB=1.
+        if (env('OPENSIGN_STUB', false) === '1' || env('OPENSIGN_STUB', false) === true) {
+            return true;
+        }
+
         return $this->serviceEmail !== '' && $this->servicePassword !== '';
+    }
+
+    /**
+     * Bypass local : renvoie une réponse signée factice (OPENSIGN_STUB=1).
+     * Jamais actif en production (flag absent du .env de prod).
+     */
+    private function stubActive(): bool
+    {
+        $v = env('OPENSIGN_STUB', false);
+
+        return $v === '1' || $v === true || $v === 'true';
     }
 
     /**
@@ -295,6 +311,13 @@ class OpenSignService
      */
     public function downloadSignedDocument(string $documentId): array
     {
+        if ($this->stubActive()) {
+            return [
+                'success' => true,
+                'stub' => true,
+            ];
+        }
+
         return $this->callApi('/functions/downloadDocument', 'GET', [
             'documentId' => $documentId,
         ]);
@@ -308,6 +331,15 @@ class OpenSignService
      */
     public function signPdf(array $payload): array
     {
+        if ($this->stubActive()) {
+            return [
+                'documentId' => 'stub-' . uniqid('', false),
+                'signed_pdf_base64' => $payload['document_data'] ?? '',
+                'status' => 'signed',
+                'stub' => true,
+            ];
+        }
+
         return $this->callApi('/functions/signPdf', 'POST', $payload);
     }
 

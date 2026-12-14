@@ -17,11 +17,21 @@ class FedpawaConfig
 {
     public static function get(string $name, string $default = ''): string
     {
-        $v = (string) Config::get('fedpawa.'.$name, '');
-        if ($v !== '') {
-            return $v;
+        $v = Config::get('fedpawa.'.$name);
+        // FIX : les valeurs d'environnement booléennes (CAMPAY_ENABLED=false,
+        // OPENSIGN_STUB=1...) étaient perdues — (string) false donne '' et le
+        // fallback renvoyait le défaut (ex. Campay "activé" sans credentials,
+        // d'où des 503 payment_unavailable même en mode démo explicitement demandé).
+        if (is_bool($v)) {
+            return $v ? '1' : '0';
+        }
+        if ($v !== null && (string) $v !== '') {
+            return (string) $v;
         }
         $env = env($name);
+        if (is_bool($env)) {
+            return $env ? '1' : '0';
+        }
         if (is_string($env) && $env !== '') {
             return $env;
         }
