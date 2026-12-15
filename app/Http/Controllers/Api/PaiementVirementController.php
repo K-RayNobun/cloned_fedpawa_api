@@ -36,20 +36,39 @@ class PaiementVirementController extends Controller
         $montant = $input['montant'] ?? null;
         $devise = $input['devise'] ?? 'XAF';
 
-        // Créer l'enregistrement de paiement virement en attente
-        $paiementId = DB::table('paiements_virements')->insertGetId([
-            'client_id' => $user->id,
-            'draft_id' => $draftId,
-            'montant' => $montant,
-            'devise' => $devise,
-            'titulaire_compte' => '',
-            'banque_origine' => '',
-            'derniers_chiffres_compte' => '',
-            'reference_transaction' => '',
-            'preuve_path' => '',
-            'statut' => 'en_attente',
-            'date_soumission' => now(),
-        ]);
+        // Créer (ou reprendre) l'enregistrement de paiement virement en attente
+        // — reprise si le client a déjà initialisé un virement sur ce draft, afin
+        // d'éviter de créer un doublon à chaque affichage des coordonnées.
+        $existing = DB::table('paiements_virements')
+            ->where('client_id', $user->id)
+            ->where('draft_id', $draftId)
+            ->where('statut', 'en_attente')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($existing) {
+            $paiementId = (int) $existing->id;
+
+            // Mettre à jour le montant si le client a fourni un montant explicite
+            if ($montant !== null && $existing->montant !== $montant) {
+                DB::table('paiements_virements')->where('id', $paiementId)
+                    ->update(['montant' => $montant, 'devise' => $devise]);
+            }
+        } else {
+            $paiementId = DB::table('paiements_virements')->insertGetId([
+                'client_id' => $user->id,
+                'draft_id' => $draftId,
+                'montant' => $montant,
+                'devise' => $devise,
+                'titulaire_compte' => '',
+                'banque_origine' => '',
+                'derniers_chiffres_compte' => '',
+                'reference_transaction' => '',
+                'preuve_path' => '',
+                'statut' => 'en_attente',
+                'date_soumission' => now(),
+            ]);
+        }
 
         return response()->json([
             'status' => 'virement_initialise',
@@ -281,6 +300,16 @@ class PaiementVirementController extends Controller
             AuditLogger::log('PAIEMENT_VIREMENT_VALIDE', $user->id, 'admin', 'Virement #' . $id . ' validé');
         } catch (\Throwable $e) {
             // L'audit est non bloquant
+        }
+
+        // Finaliser la souscription : statut du dossier, e-mail de preuve,
+        // notification interne FEDPAWA et push client (parité avec la
+        // confirmation Campay). Le montant du virement sert de montant de
+        // référence si le dossier ne l'avait pas encore.
+        $draft = \App\Models\ContractDraft::find((int) $paiement->draft_id);
+        if ($draft) {
+            app(\App\Http\Controllers\Api\SouscriptionNouveauFluxController::class)
+                ->finalizePaidSignedDraft($draft, $paiement->reference_transaction ?: ('VIREMENT-' . $id));
         }
 
         return response()->json([

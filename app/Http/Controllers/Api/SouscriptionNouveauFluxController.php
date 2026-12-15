@@ -575,6 +575,49 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
+    /**
+     * Finalise un dossier signé dont le paiement vient d'être confirmé.
+     * Utilisé par le webhook Campay ET par la validation d'un virement bancaire
+     * par un admin : statut completed + e-mail de preuve + notification interne
+     * + push client. Idempotent (ne fait rien si le dossier n'est pas en
+     * attente de paiement après signature).
+     */
+    public function finalizePaidSignedDraft(ContractDraft $draft, ?string $transactionId = null): void
+    {
+        if ($draft->statut !== 'signed_awaiting_payment') {
+            return;
+        }
+
+        $draft->update([
+            'statut' => 'completed',
+            'paiement_transaction_id' => $transactionId ?? $draft->paiement_transaction_id,
+        ]);
+
+        AuditLogger::log(
+            'CONTRACT_PAIEMENT_CONFIRME',
+            (int) $draft->client_id,
+            'client',
+            json_encode([
+                'flow_token' => $draft->flow_token,
+                'transaction_id' => $transactionId ?? $draft->paiement_transaction_id,
+                'montant' => $draft->prix,
+                'statut_final' => 'completed',
+                'timestamp_utc' => now()->toIso8601String(),
+            ])
+        );
+
+        $this->sendProofEmail($draft);
+        $this->notifyFedpawaInternal($draft);
+
+        $this->push->notifyEvent(
+            (int) $draft->client_id,
+            'paiement_confirme',
+            'Paiement confirmé',
+            'Votre paiement est confirmé et votre contrat signé. Votre service est activé.',
+            '/espace-client?tab=contrats'
+        );
+    }
+
     /** POST /api/v1/souscription-nouveau-flux/webhook-campay — Webhook Campay (confirmation paiement) */
     public function confirmPayment(Request $request): JsonResponse
     {
@@ -600,41 +643,24 @@ class SouscriptionNouveauFluxController extends Controller
 
         if ($statut === 'SUCCESSFUL' || $statut === 'recu' || $statut === 'paid') {
             // Dossier déjà signé (flux alternatif signature → paiement)
-            // : tout est terminé. Sinon (flux nominal paiement → signature)
+            // : finalisation complète (statut completed + e-mail de preuve +
+            // notifications). Sinon (flux nominal paiement → signature)
             // : on attend la signature du client avant la clôture.
             $dejaSigne = in_array($draft->statut, ['signed_awaiting_payment'], true);
-            $draft->update([
-                'statut' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
-                'paiement_transaction_id' => $transactionId,
-            ]);
 
-            AuditLogger::log(
-                'CONTRACT_PAIEMENT_CONFIRME',
-                (int) $draft->client_id,
-                'client',
-                json_encode([
-                    'flow_token' => $draft->flow_token,
-                    'transaction_id' => $transactionId,
-                    'montant' => $draft->prix,
-                    'statut_final' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
-                    'timestamp_utc' => now()->toIso8601String(),
-                ])
-            );
+            $this->finalizePaidSignedDraft($draft, $transactionId);
 
-            if ($dejaSigne) {
-                $this->sendProofEmail($draft);
-                $this->notifyFedpawaInternal($draft);
+            if (!$dejaSigne) {
+                $draft->update(['paiement_transaction_id' => $transactionId]);
+
+                $this->push->notifyEvent(
+                    (int) $draft->client_id,
+                    'paiement_confirme',
+                    'Paiement confirmé',
+                    'Votre paiement a bien été reçu. Dernière étape : la signature de votre contrat.',
+                    '/espace-client?tab=contrats'
+                );
             }
-
-            $this->push->notifyEvent(
-                (int) $draft->client_id,
-                'paiement_confirme',
-                'Paiement confirmé',
-                $dejaSigne
-                    ? 'Votre paiement est confirmé et votre contrat signé. Votre service est activé.'
-                    : 'Votre paiement a bien été reçu. Dernière étape : la signature de votre contrat.',
-                '/espace-client?tab=contrats'
-            );
 
             return response()->json([
                 'status' => $dejaSigne ? 'completed' : 'paid_awaiting_signature',
