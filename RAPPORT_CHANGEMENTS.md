@@ -56,3 +56,23 @@
 - **Phase 1** (formulaire + fichiers KYC + checkboxes) : **validée sur les cinq services** de domiciliation.
 - **Phase 2** : paiement Mobile Money démo (n° `659542937`), lien dynamique 30 min, webhook de confirmation, virement bancaire avec justificatif, signature OpenSign (stub), e-mail de preuve et événement de célébration — correctifs ci-dessus validés par Playwright avant recyclage de l'environnement ; reprise des tests planifiée.
 - Tous les commits sont poussés et vérifiés sur le remote `origin/gemini_on_test`.
+
+---
+
+## 4. Session du 15/12/2026 — virement bancaire + parcours admin (testés de bout en bout)
+
+### 4.1 Validation admin = finalisation de la souscription (`53e5cf6` + suivi)
+- `PaiementVirementController@valider` : le simple changement de statut ne finalisait rien (pas d'e-mail, pas de push, dossier non clôturé).
+- Nouvelle méthode publique `SouscriptionNouveauFluxController::finalizePaidSignedDraft()` (statut `completed` + e-mail de preuve `14-contrat-signe-paiement` + notification interne + push client), partagée avec le webhook Campay (branche « déjà signé »).
+- Workflow nominal (paiement avant signature) : `valider` fait passer le dossier `awaiting_signature` → `paid_awaiting_signature` (le client signe, `signDraft` clôture en `completed`), avec audit + push `paiement_confirme`.
+- `init` : reprise du virement `en_attente` existant (plus de doublon) et montant transmis par le front.
+
+### 4.2 Perf SQLite (`WAL` + `busy_timeout`)
+- Les pollings front (statut virement 10 s, dossier 15 s, liste admin 15 s) maintenaient des lectures quasi permanentes : en journal `DELETE`, chaque écriture (init virement, validation admin) restait bloquée jusqu'à plusieurs minutes.
+- `config/database.php` : `journal_mode=WAL` + `busy_timeout=10000`.
+
+### 4.3 Résultats de tests E2E (Playwright, client + admin en parallèle)
+- Client : login → souscription 5 étapes → aperçu → paiement → init virement (coordonnées bancaires) → upload preuve → « En attente de validation ».
+- Admin : login (redirection `/admin-dashboard`) → `/espace-admin/paiements-virements` → liste → détail → **rejet avec motif** → le client voit « Virement rejeté + motif » via le polling → nouveau virement + nouvelle preuve → **validation** → le client est basculé automatiquement vers la signature → OTP + dessin canvas → « Félicitations, souscription finalisée ».
+- DB final : virement `valide` (25 000 XAF, référence du client), dossier `completed`, e-mail de preuve « Votre contrat signé et preuve de souscription — dossier #N » présent dans le journal.
+- Environnement de test local : serveur PHP multi-workers (`PHP_CLI_SERVER_WORKERS=8 artisan serve --no-reload`) — le `php -S` mono-worker saturait sous les pollings.
