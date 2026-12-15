@@ -38,8 +38,13 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
+            // WAL + busy_timeout : les pollings du front (statut virement 10 s,
+            // dossier 15 s, liste admin 15 s) maintiennent des lectures presque
+            // permanentes — en journal par défaut (DELETE), chaque écriture
+            // (init virement, validation admin) peut rester bloquée plusieurs
+            // minutes en attendant une fenêtre sans lecteur.
+            'busy_timeout' => 10000,
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
             'synchronous' => null,
             'transaction_mode' => 'DEFERRED',
         ],
