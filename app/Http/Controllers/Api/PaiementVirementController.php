@@ -302,14 +302,52 @@ class PaiementVirementController extends Controller
             // L'audit est non bloquant
         }
 
-        // Finaliser la souscription : statut du dossier, e-mail de preuve,
-        // notification interne FEDPAWA et push client (parité avec la
-        // confirmation Campay). Le montant du virement sert de montant de
-        // référence si le dossier ne l'avait pas encore.
+        // Finaliser selon la position du dossier dans le workflow :
+        // - signed_awaiting_payment (flux alternatif signature → paiement)
+        //   : finalisation complète (statut completed + e-mail de preuve +
+        //   notifications, parité avec la confirmation Campay) ;
+        // - awaiting_signature / awaiting_email (flux nominal paiement →
+        //   signature) : le dossier passe en paid_awaiting_signature, le
+        //   client peut signer et signDraft clôturera en completed.
         $draft = \App\Models\ContractDraft::find((int) $paiement->draft_id);
         if ($draft) {
-            app(\App\Http\Controllers\Api\SouscriptionNouveauFluxController::class)
-                ->finalizePaidSignedDraft($draft, $paiement->reference_transaction ?: ('VIREMENT-' . $id));
+            $transactionId = $paiement->reference_transaction ?: ('VIREMENT-' . $id);
+
+            if ($draft->statut === 'signed_awaiting_payment') {
+                app(\App\Http\Controllers\Api\SouscriptionNouveauFluxController::class)
+                    ->finalizePaidSignedDraft($draft, $transactionId);
+            } elseif (in_array($draft->statut, ['awaiting_signature', 'awaiting_email'], true)) {
+                $draft->update([
+                    'statut' => 'paid_awaiting_signature',
+                    'paiement_transaction_id' => $transactionId,
+                ]);
+
+                AuditLogger::log(
+                    'CONTRACT_PAIEMENT_CONFIRME',
+                    (int) $draft->client_id,
+                    'client',
+                    json_encode([
+                        'flow_token' => $draft->flow_token,
+                        'transaction_id' => $transactionId,
+                        'montant' => $paiement->montant,
+                        'statut_final' => 'paid_awaiting_signature',
+                        'source' => 'virement_valide_admin',
+                        'timestamp_utc' => now()->toIso8601String(),
+                    ])
+                );
+
+                try {
+                    app(\App\Services\PushService::class)->notifyEvent(
+                        (int) $draft->client_id,
+                        'paiement_confirme',
+                        'Paiement confirmé',
+                        'Votre virement bancaire a été validé. Dernière étape : la signature de votre contrat.',
+                        '/espace-client?tab=contrats'
+                    );
+                } catch (\Throwable $e) {
+                    // Notification non bloquante
+                }
+            }
         }
 
         return response()->json([
