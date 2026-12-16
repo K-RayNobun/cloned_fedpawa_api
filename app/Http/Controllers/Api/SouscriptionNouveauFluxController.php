@@ -480,24 +480,36 @@ class SouscriptionNouveauFluxController extends Controller
         ]));
 
         if (!$this->opensign->isConfigured()) {
-            return response()->json([
-                'error' => 'OpenSign non configuré côté serveur.',
-            ], 500);
-        }
-
-        try {
-            $signResult = $this->opensign->signPdf([
-                'document_data' => base64_encode($finalPdf),
-                'signer_email' => $draft->signer_email,
-                'signer_name' => $draft->contrat_data['representant'] ?? $draft->contrat_data['nom'],
-                'signature_type' => 'canvas',
-                'message' => 'Veuillez signer ce contrat de domiciliation',
-            ]);
-        } catch (\Exception $e) {
-            Log::error('OpenSign signPdf error: ' . $e->getMessage());
-            return response()->json([
-                'error' => 'Échec de la signature électronique : ' . $e->getMessage(),
-            ], 500);
+            // BUG-010 : en mode démo (recette E2E sans credentials OpenSign), on
+            // scelle avec le PDF local déjà signé (canvas + OTP vérifiés ci-dessus)
+            // au lieu d'un 500 bloquant. Hors démo, OpenSign reste obligatoire :
+            // le comportement de production est inchangé.
+            // Mode démo : uniquement si FEDPAWA_DEMO_MODE est explicitement vrai
+            // (environnement de recette E2E). filter_var accepte 'true'/'1'/'on'.
+            // Jamais par défaut : en production sans la variable, OpenSign reste
+            // obligatoire (comportement inchangé).
+            $demoMode = filter_var(env('FEDPAWA_DEMO_MODE', 'false'), FILTER_VALIDATE_BOOLEAN);
+            if (!$demoMode) {
+                return response()->json([
+                    'error' => 'OpenSign non configuré côté serveur.',
+                ], 500);
+            }
+            $signResult = ['demo' => true];
+        } else {
+            try {
+                $signResult = $this->opensign->signPdf([
+                    'document_data' => base64_encode($finalPdf),
+                    'signer_email' => $draft->signer_email,
+                    'signer_name' => $draft->contrat_data['representant'] ?? $draft->contrat_data['nom'],
+                    'signature_type' => 'canvas',
+                    'message' => 'Veuillez signer ce contrat de domiciliation',
+                ]);
+            } catch (\Exception $e) {
+                Log::error('OpenSign signPdf error: ' . $e->getMessage());
+                return response()->json([
+                    'error' => 'Échec de la signature électronique : ' . $e->getMessage(),
+                ], 500);
+            }
         }
 
         $signedPdf = null;

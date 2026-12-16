@@ -45,7 +45,7 @@ class SouscriptionStoreRequest extends FormRequest
             'civilite' => ['sometimes', 'required', 'string', 'in:Monsieur,Madame'],
             'nom_complet' => ['sometimes', 'required', 'string', 'min:5'],
             'fonction' => ['sometimes', 'required', 'string'],
-            'nationalite' => ['sometimes', 'required', 'string'],
+            'nationalite' => ['sometimes', 'nullable', 'string', 'max:255'], // BUG-005 : optionnel côté spec UI, donc nullable côté API (sinon 422 bloquant)
             'num_piece' => ['sometimes', 'required', 'string', 'alpha_num', 'min:6'],
             'email_creation' => ['sometimes', 'required', 'email'],
             'telephone_creation' => ['sometimes', 'required', 'regex:/^\\+?[0-9\\s]{9,16}$/'],

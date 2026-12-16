@@ -80,5 +80,22 @@ class E2eSeeder extends Seeder
                 ]);
             }
         }
+
+        // BUG-011 : l'init virement (PaiementVirementController::init) renvoie
+        // « Aucune information bancaire configurée » (500) si la table
+        // infos_bancaires est vide — le parcours virement D10 était mort en
+        // recette. On seed une ligne sandbox idempotente.
+        DB::table('infos_bancaires')->where('nom_titulaire', 'FEDPAWA E2E SANDBOX')->delete();
+        DB::table('infos_bancaires')->insert([
+            'nom_titulaire' => 'FEDPAWA E2E SANDBOX',
+            'numero_compte' => 'E2E-0000000001',
+            'iban' => 'CM21 E2E0 0000 0000 0000 0001',
+            'bic_swift' => 'E2ETSTX',
+            'nom_banque' => 'Banque Sandbox E2E',
+            'devise' => 'XAF',
+            'est_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }
