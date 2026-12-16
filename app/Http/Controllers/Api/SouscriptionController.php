@@ -31,13 +31,14 @@ class SouscriptionController extends Controller
 {
     /** Catalogue de packs côté serveur (prix mensuel en FCFA — source de vérité). */
     private const PACKS_SERVER = [
-        // Packs de domiciliation (spec GeneriqueFormulaire)
+        // Alias historiques (basic/pro) depreces : compatibilite dossiers anciens uniquement.
+        // Fix D6 : la cle 'national-premium' => 75000 dupliquee ici (le dernier doublon PHP
+        // l'emportait silencieusement) est supprimee - la grille D6 fait foi ci-dessous.
         'national-basic' => 25000,
         'national-pro' => 45000,
-        'national-premium' => 75000,
         'international-basic' => 120000,
         'international-pro' => 200000,
-        // Packs existants (conservés pour rétrocompatibilité)
+        // Grille D6 (arbitrage mission, 2026-12) - source specs/domiciliation.json feat/fusion
         'national-essential' => 25000,
         'national-business' => 45000,
         'national-premium' => 70000,

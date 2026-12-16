@@ -129,15 +129,19 @@ class PaymentLinkController extends Controller
     private function prixPourPack(string $pack): float
     {
         $packs = [
-            'national-basic' => 25000,
-            'national-pro' => 45000,
-            'national-premium' => 75000,
-            'international-basic' => 120000,
-            'international-pro' => 200000,
+            // Grille D6 (arbitrage mission, 2026-12) - Fix D6 :
+            // national-premium 75000 -> 70000 ; ajout international-premium (absent => prix 0).
             'national-essential' => 25000,
             'national-business' => 45000,
+            'national-premium' => 70000,
             'international-essential' => 50000,
             'international-business' => 110000,
+            'international-premium' => 175000,
+            // Alias historiques (basic/pro) depreces : compatibilite dossiers anciens uniquement.
+            'national-basic' => 25000,
+            'national-pro' => 45000,
+            'international-basic' => 120000,
+            'international-pro' => 200000,
         ];
         return (float) ($packs[$pack] ?? 0);
     }

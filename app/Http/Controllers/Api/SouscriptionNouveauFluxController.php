@@ -29,18 +29,20 @@ class SouscriptionNouveauFluxController extends Controller
      * et fedpawa-next/components/tunnel-souscription/plans.ts
      */
     private const PACKS_SERVER = [
-        // Packs nationaux (source: specs/domiciliation.json)
-        'national-basic' => 25000,
-        'national-pro' => 45000,
-        'national-premium' => 75000,
-        // Packs internationaux (source: specs/domiciliation.json)
-        'international-basic' => 120000,
-        'international-pro' => 200000,
-        // Alias historiques (tunnel-souscription / espace-client) pour compatibilité
+        // Grille D6 (arbitrage mission, 2026-12) : source specs/domiciliation.json feat/fusion.
+        // Fix D6 : national-premium 75000 -> 70000 ; ajout international-premium (absent => prix 0).
         'national-essential' => 25000,
         'national-business' => 45000,
+        'national-premium' => 70000,
         'international-essential' => 50000,
         'international-business' => 110000,
+        'international-premium' => 175000,
+        // Alias historiques (basic/pro) : conserves pour compatibilite des dossiers anciens,
+        // depreces - ne plus les referencer dans l'UI.
+        'national-basic' => 25000,
+        'national-pro' => 45000,
+        'international-basic' => 120000,
+        'international-pro' => 200000,
     ];
 
     /** TTL OTP signature : 24 heures (86400 secondes). */
