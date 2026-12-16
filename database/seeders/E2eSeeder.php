@@ -59,6 +59,9 @@ class E2eSeeder extends Seeder
 
             // La table clients est la fiche metier du client (nom, entreprise,
             // mot_de_passe, role) - entreprise est NOT NULL dans la migration.
+            // N.1 (vague 2) : la gate EnsureEmailVerified lit clients.email_verified_at
+            // — les comptes client/admin nominaux DOIVENT etre marques verifies pour
+            // traverser la gate (le compte non verifie reste NULL, c'est son role).
             DB::table('clients')->insert([
                 'nom' => $c['name'],
                 'entreprise' => 'Fedpawa E2E Test',
@@ -66,6 +69,7 @@ class E2eSeeder extends Seeder
                 'mot_de_passe' => $hash,
                 'statut' => 'actif',
                 'role' => 'client',
+                'email_verified_at' => $c['verified'] ? now() : null,
                 'date_inscription' => now(),
             ]);
 
