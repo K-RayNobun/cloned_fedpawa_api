@@ -47,20 +47,23 @@ class SouscriptionTunnelTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('status', 'payment_pending')
-            ->assertJsonStructure(['transaction_id', 'subscription_id', 'client_id', 'signature_otp']);
+            // Audit sécurité : l'OTP n'est exposé QUE en mode démo explicite
+            // (clé renommée signature_otp -> otp_demo lors du durcissement).
+            ->assertJsonStructure(['transaction_id', 'subscription_id', 'client_id', 'otp_demo']);
 
         $subId = $response->json('subscription_id');
         $this->assertSame($clientId, $response->json('client_id'));
+        // Prix serveur : le prix client (25500) est IGNORED, le catalogue fait foi (25000).
         $this->assertDatabaseHas('abonnements', [
             'id' => $subId, 'client_id' => $clientId, 'pack' => 'national-essential',
-            'prix' => 25500, 'statut' => 'en_attente',
+            'prix' => 25000, 'statut' => 'en_attente',
         ]);
         $this->assertDatabaseHas('paiements', [
             'client_id' => $clientId, 'statut' => 'en_attente',
             'transaction_id' => 'DEMO-SUB-'.$subId,
         ]);
         // OTP de signature généré et vérifiable (parité renvoi démo)
-        $this->assertTrue(OtpService::verify($clientId, (string) $response->json('signature_otp')));
+        $this->assertTrue(OtpService::verify($clientId, (string) $response->json('otp_demo')));
     }
 
     public function test_etape1_rejette_email_invalide_avec_message_source(): void
@@ -101,9 +104,11 @@ class SouscriptionTunnelTest extends TestCase
             ->assertJsonPath('transaction_id', $tx);
         $this->assertEquals(50000.0, $response->json('prix'));
 
-        // W-10 : facture créée + abonnement activé
+        // W-10 : facture créée + abonnement activé — montant = prix officiel
+        // serveur (prixServeur('national-essential') = 25000, D6), pas le prix
+        // manipulable stocké en base (50000).
         $this->assertDatabaseHas('paiements', ['transaction_id' => $tx, 'statut' => 'recu']);
-        $this->assertDatabaseHas('factures', ['client_id' => $clientId, 'numero' => 'FAC-'.$tx, 'montant' => 50000]);
+        $this->assertDatabaseHas('factures', ['client_id' => $clientId, 'numero' => 'FAC-'.$tx, 'montant' => 25000]);
         $this->assertDatabaseHas('abonnements', ['id' => $subId, 'statut' => 'actif']);
     }
 
@@ -189,9 +194,15 @@ class SouscriptionTunnelTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJsonPath('message', 'Paiement confirmé — votre dossier est en traitement. Un juriste FEDPAWA vous recontacte sous 24 heures ouvrées.');
+            // Évolution produit : un contrat PDF est désormais généré pour TOUS
+            // les services (message + contrat_url), pas seulement la domiciliation.
+            ->assertJsonPath('message', 'Contrat signé et généré avec succès.')
+            ->assertJsonStructure(['contrat_url']);
         $this->assertDatabaseHas('abonnements', ['id' => $subId, 'statut' => 'actif']);
-        $this->assertSame(0, DB::table('contrats')->where('client_id', $clientId)->count());
+        $contrat = DB::table('contrats')->where('client_id', $clientId)->first();
+        $this->assertNotNull($contrat);
+        $this->assertSame('contrat_creation-entreprise', $contrat->type);
+        $this->assertFileExists(storage_path('app/private/documents/contrat_'.$subId.'.pdf'));
     }
 
     public function test_souscription_anonyme_refuse(): void

@@ -59,7 +59,8 @@ class AuditFixesTest extends TestCase
 
         // Un OTP a bien été généré côté serveur (vérifiable via OtpService),
         // il est simplement passé par le canal e-mail/log, pas par le JSON.
-        $hash = \Illuminate\Support\Facades\Cache::get('otp_'.$clientId);
+        // OtpService stocke via Cache::store('file') — pas le store par défaut.
+        $hash = \Illuminate\Support\Facades\Cache::store('file')->get('otp_'.$clientId);
         $this->assertNotNull($hash, 'OTP doit être généré et stocké (hash)');
     }
 
@@ -82,7 +83,8 @@ class AuditFixesTest extends TestCase
         ]);
 
         $response->assertStatus(200);
-        $otp = (string) $response->json('signature_otp');
+        // Clé renommée signature_otp -> otp_demo lors du durcissement audit.
+        $otp = (string) $response->json('otp_demo');
         $this->assertMatchesRegularExpression('/^\d{6}$/', $otp, 'Mode démo : OTP 6 chiffres exposé pour e2e');
         $this->assertTrue(OtpService::verify($clientId, $otp));
     }
@@ -226,7 +228,7 @@ class AuditFixesTest extends TestCase
         $response->assertStatus(503)->assertJsonPath('status', 'payment_unavailable')
             ->assertJsonPath(
                 'error',
-                "Le service de paiement Campay n'est pas configuré. Contactez le support (CAMPAY_TOKEN ou CAMPAY_USER/CAMPAY_PASSWORD manquants)."
+                "Le service de paiement Campay n'est pas configuré. Contactez le support (CAMPAY_APP_USERNAME/CAMPAY_APP_SECRET (ou CAMPAY_APP_ID/CAMPAY_APP_SECRET) ou CAMPAY_TOKEN manquants)."
             );
     }
 
@@ -235,7 +237,7 @@ class AuditFixesTest extends TestCase
         // Config réelle (token) => comportement nominal préservé : checkStatus
         // appelé (Http::fake), pas de dégradation 503.
         Config::set('fedpawa.CAMPAY_ENABLED', '1');
-        Config::set('fedpawa.CAMPAY_TOKEN', 'real-token');
+        Config::set('fedpawa.CAMPAY_PERMANENT_ACCESS_TOKEN', 'real-token'); // clé réelle lue par CampayService (CAMPAY_TOKEN n'est pas le bon nom)
         \Illuminate\Support\Facades\Http::fake([
             'demo.campay.net/api/transaction/TX-REAL-1/' => \Illuminate\Support\Facades\Http::response(['status' => 'SUCCESSFUL'], 200),
         ]);

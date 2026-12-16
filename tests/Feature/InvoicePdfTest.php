@@ -158,7 +158,14 @@ class InvoicePdfTest extends TestCase
 
         // Structure HTML identique : le fichier Blade est le Twig avec SEULES
         // les balises de substitution converties ({{ x|default(n)|fmt }} → Blade).
-        $twig = file_get_contents('/root/Fedpawa/fedpawa_light/templates/invoice.html.twig');
+        // Le gabarit Twig source vit sur la machine d'origine (hors dépôt) : si
+        // indisponible, la parité structurelle ne peut pas être comparée → skip
+        // propre (l'assertion de contenu HTML reste faite plus haut).
+        $twigPath = '/root/Fedpawa/fedpawa_light/templates/invoice.html.twig';
+        if (! is_readable($twigPath)) {
+            $this->markTestSkipped("Gabarit Twig source non disponible sur cette machine : $twigPath");
+        }
+        $twig = file_get_contents($twigPath);
         $blade = file_get_contents(resource_path('views/pdf/invoice.blade.php'));
         $normalize = function (string $s): array {
             // masque les expressions template (twig ou blade) par {{X}}

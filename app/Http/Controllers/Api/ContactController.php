@@ -40,8 +40,12 @@ class ContactController extends Controller
             // silencieusement. TrimStrings exclut 'site' (bootstrap) pour
             // que les espaces arrivent intacts jusqu'ici.
             if (($data['site'] ?? '') !== '') {
-                // Honeypot : le champ 'site' est rempli → requête suspecte, refus clair.
-                return response()->json(['error' => 'Requête invalide'], 400);
+                // Honeypot : champ rempli → requête suspecte. Réponse de SUCCÈS
+                // silencieuse, aucune insertion (parité source + docblock) : une
+                // sonde de spam ne doit pas apprendre quoi que ce soit d'un 400.
+                return response()->json([
+                    'message' => 'Merci ! Votre message a bien été envoyé. Nous vous répondrons sous 24h ouvrées.',
+                ]);
             }
 
             DB::table('contact_messages')->insert([

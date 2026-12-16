@@ -121,22 +121,29 @@ class AdminController extends Controller
                 return false;
             };
 
-            foreach ($courriers->items() as &$courrier) {
-                $courrier['doc_exists'] = ! empty($courrier['scan']) && $fileExists($courrier['scan'], true);
-            }
-            unset($courrier);
+            // Le query builder renvoie des stdClass : conversion en tableaux + calcul
+            // des drapeaux doc_exists DIRECTEMENT dans la collection (sinon l'écriture
+            // $item['doc_exists'] sur items() ne persiste pas dans le payload sérialisé).
+            $courriers->setCollection($courriers->getCollection()->map(function ($c) use ($fileExists) {
+                $c = (array) $c;
+                $c['doc_exists'] = ! empty($c['scan']) && $fileExists($c['scan'], true);
 
-            foreach ($contrats->items() as &$contrat) {
-                $contrat['doc_exists'] = ! empty($contrat['fichier']) && $fileExists($contrat['fichier'], false);
-            }
-            unset($contrat);
+                return $c;
+            }));
+            $contrats->setCollection($contrats->getCollection()->map(function ($c) use ($fileExists) {
+                $c = (array) $c;
+                $c['doc_exists'] = ! empty($c['fichier']) && $fileExists($c['fichier'], false);
 
-            foreach ($kyc->items() as &$record) {
-                $record['doc_exists_identite'] = ! empty($record['piece_identite']) && $fileExists($record['piece_identite'], true);
-                $record['doc_exists_justificatif'] = ! empty($record['justificatif_domicile']) && $fileExists($record['justificatif_domicile'], true);
-                $record['doc_exists'] = $record['doc_exists_identite'] || $record['doc_exists_justificatif'];
-            }
-            unset($record);
+                return $c;
+            }));
+            $kyc->setCollection($kyc->getCollection()->map(function ($c) use ($fileExists) {
+                $c = (array) $c;
+                $c['doc_exists_identite'] = ! empty($c['piece_identite']) && $fileExists($c['piece_identite'], true);
+                $c['doc_exists_justificatif'] = ! empty($c['justificatif_domicile']) && $fileExists($c['justificatif_domicile'], true);
+                $c['doc_exists'] = $c['doc_exists_identite'] || $c['doc_exists_justificatif'];
+
+                return $c;
+            }));
 
             $contactMessages = DB::table('contact_messages')
                 ->orderByDesc('date_reception')

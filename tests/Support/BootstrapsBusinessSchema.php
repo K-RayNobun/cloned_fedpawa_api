@@ -140,6 +140,13 @@ trait BootstrapsBusinessSchema
     protected function businessClient(string $email = 'client@example.com', string $role = 'client'): array
     {
         $existing = DB::table('clients')->where('email', $email)->first();
+        if ($existing && $existing->email_verified_at === null) {
+            // Gate CONTRAT-VERIF : un client métier sans e-mail vérifié reçoit un
+            // 403 email_non_verifie sur les endpoints gated (souscription, push…).
+            // Les tests Feature créent le client métier POUR traverser cette gate.
+            DB::table('clients')->where('email', $email)->update(['email_verified_at' => now()->format('Y-m-d H:i:s')]);
+            $existing = DB::table('clients')->where('email', $email)->first();
+        }
         $clientId = $existing
             ? (int) $existing->id
             : (int) DB::table('clients')->insertGetId([
@@ -150,6 +157,9 @@ trait BootstrapsBusinessSchema
                 'date_inscription' => now()->format('Y-m-d H:i:s'),
                 'statut' => 'actif',
                 'role' => $role,
+                // E-mail vérifié (N.1 vague 2) : comme E2eSeeder, les comptes de
+                // test ne dépendent pas du flux de vérification.
+                'email_verified_at' => now()->format('Y-m-d H:i:s'),
             ]);
         $user = User::where('email', $email)->first()
             ?? User::create([

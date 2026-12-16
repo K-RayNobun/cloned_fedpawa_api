@@ -37,3 +37,4 @@ FEDPAWA-CODEBASE/
 # Scripts de test et cache (à déplacer dans tests/ ou ignorer)
 test_*.php
 .phpunit.result.cache
+storage/uploads/

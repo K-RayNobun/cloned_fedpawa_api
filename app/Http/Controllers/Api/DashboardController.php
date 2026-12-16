@@ -52,17 +52,25 @@ class DashboardController extends Controller
             ->where('client_id', $clientId)->where('statut', '!=', 'actif')
             ->orderByDesc('id')->get()->map(fn ($r) => (array) $r)->all();
 
+        // Contrat front espace-client (gemini, lib/dashboard-types.ts DashboardData)
+        // : factures/contrats/courriers sont des TABLEAUX (data.factures.map direct).
+        // L'audit 5f944de les avait convertis en paginate(20) — incompatible avec le
+        // front (factures.map n'existe pas sur un paginateur) et l'EdgeDashboardTest.
+        // Plafond de sécurité conservé (limit 50) sans changer le contrat JSON.
         $factures = DB::table('factures')->where('client_id', $clientId)
             ->orderByDesc('id')
-            ->paginate(20, ['id', 'numero', 'montant', 'date', 'lien_pdf']);
+            ->limit(50)->get(['id', 'numero', 'montant', 'date', 'lien_pdf'])
+            ->map(fn ($r) => (array) $r)->all();
 
         $contrats = DB::table('contrats')->where('client_id', $clientId)
             ->orderByDesc('id')
-            ->paginate(20, ['id', 'client_id', 'type', 'fichier', 'date_signature', 'date_scelle']);
+            ->limit(50)->get(['id', 'client_id', 'type', 'fichier', 'date_signature', 'date_scelle'])
+            ->map(fn ($r) => (array) $r)->all();
 
         $courriers = DB::table('courriers')->where('client_id', $clientId)
             ->orderByDesc('id')
-            ->paginate(20, ['id', 'client_id', 'scan', 'date_reception', 'statut']);
+            ->limit(50)->get(['id', 'client_id', 'scan', 'date_reception', 'statut'])
+            ->map(fn ($r) => (array) $r)->all();
 
         $kyc = DB::table('kyc')->where('client_id', $clientId)
             ->orderByDesc('id')->first();

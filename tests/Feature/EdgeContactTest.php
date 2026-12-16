@@ -66,7 +66,9 @@ class EdgeContactTest extends TestCase
         ]);
 
         $res->assertStatus(200)
-            ->assertJson(['message' => 'Merci ! Votre message a bien été envoyé.']);
+            // Succès silencieux IDENTIQUE à la vraie réponse (anti-sonde) + aucune insertion.
+            ->assertJson(['message' => 'Merci ! Votre message a bien été envoyé. Nous vous répondrons sous 24h ouvrées.'])
+            ->assertJsonMissing(['error']);
         $this->assertDatabaseMissing('contact_messages', ['email' => 'bot@spam.example']);
     }
 

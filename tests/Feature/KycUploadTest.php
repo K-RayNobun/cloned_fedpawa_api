@@ -124,9 +124,15 @@ class KycUploadTest extends TestCase
             ->assertStatus(200)->assertJsonPath('message', 'Dossier KYC approuvé');
         $this->assertDatabaseHas('kyc', ['id' => $kycId, 'statuts' => 'approuvé']);
 
+        // Contrat actuel : le rejet EXIGE un motif (parité documentDecision).
         $this->actingAs($admin['user'])->postJson('/api/v1/admin/kyc/reject', ['id' => $kycId])
-            ->assertStatus(200)->assertJsonPath('message', 'Dossier KYC rejeté');
-        $this->assertDatabaseHas('kyc', ['id' => $kycId, 'statuts' => 'rejeté']);
+            ->assertStatus(400)->assertJsonPath('error', 'Un motif de rejet est requis');
+        $this->assertDatabaseHas('kyc', ['id' => $kycId, 'statuts' => 'approuvé']);
+
+        $this->actingAs($admin['user'])->postJson('/api/v1/admin/kyc/reject', [
+            'id' => $kycId, 'motif' => 'Documents illisibles',
+        ])->assertStatus(200)->assertJsonPath('message', 'Dossier KYC rejeté');
+        $this->assertDatabaseHas('kyc', ['id' => $kycId, 'statuts' => 'rejeté', 'motif_rejet' => 'Documents illisibles']);
 
         // id inconnu : 404 (parité rowCount===0)
         $this->actingAs($admin['user'])->postJson('/api/v1/admin/kyc/approve', ['id' => 999999])

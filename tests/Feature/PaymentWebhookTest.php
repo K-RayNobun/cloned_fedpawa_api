@@ -52,6 +52,10 @@ class PaymentWebhookTest extends TestCase
     public function test_collect_appelle_campay_avec_le_bon_contrat(): void
     {
         Http::fake([
+            // Le service obtient d'abord un token (POST /api/token/) sans
+            // credentials permanents — endpoint à facker aussi, sinon appel
+            // réseau réel vers demo.campay.net avec les placeholders.
+            'demo.campay.net/api/token/' => Http::response(['token' => 'app-key-token'], 200),
             'demo.campay.net/api/collect/' => Http::response(['reference' => 'CAMPAY-REF-1', 'status' => 'PENDING'], 200),
         ]);
 
@@ -59,7 +63,11 @@ class PaymentWebhookTest extends TestCase
         $res = $svc->collect(25500.0, '237690000000', 'SUB_42');
 
         $this->assertSame('CAMPAY-REF-1', $res['reference']);
+        // assertSent filtre sur l'URL collect (la requête token est aussi passée).
         Http::assertSent(function ($request) {
+            if (! str_contains((string) $request->url(), '/api/collect/')) {
+                return false;
+            }
             $this->assertSame('https://demo.campay.net/api/collect/', $request->url());
             $this->assertSame('25500', $request->data()['amount']); // entier string XAF
             $this->assertSame('XAF', $request->data()['currency']);
@@ -73,6 +81,9 @@ class PaymentWebhookTest extends TestCase
 
     public function test_process_souscription_avec_campay_actif_cree_paiement_avec_reference(): void
     {
+        // Garde isConfigured : sans credential, le contrôleur dégrade en 503
+        // (audit). Le token permanent acte la configuration pour ce test.
+        Config::set('fedpawa.CAMPAY_PERMANENT_ACCESS_TOKEN', 'test-token');
         ['id' => $clientId, 'user' => $user] = $this->businessClient('pay1@example.com');
         Http::fake([
             'demo.campay.net/api/collect/' => Http::response(['reference' => 'CAMPAY-TX-77', 'status' => 'PENDING'], 200),
@@ -178,6 +189,8 @@ class PaymentWebhookTest extends TestCase
 
     public function test_verify_payment_production_statut_campay_recu(): void
     {
+        // Garde isConfigured (audit) : token permanent requis sinon 503.
+        Config::set('fedpawa.CAMPAY_PERMANENT_ACCESS_TOKEN', 'test-token');
         ['id' => $clientId, 'user' => $user] = $this->businessClient('pay5@example.com');
         $subId = (int) DB::table('abonnements')->insertGetId([
             'client_id' => $clientId, 'pack' => 'national-essential', 'prix' => 25000,

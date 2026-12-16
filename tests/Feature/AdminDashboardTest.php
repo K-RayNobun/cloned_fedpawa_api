@@ -128,15 +128,17 @@ class AdminDashboardTest extends TestCase
         foreach (['clients', 'abonnements', 'paiements', 'courriers', 'contrats', 'kyc', 'tickets', 'messages'] as $key) {
             $res->assertJsonStructure([$key]);
         }
-        // Enrichissement : client_nom joint, doc_exists calculé (fichiers absents → false)
-        $res->assertJsonPath('abonnements.0.client_nom', 'Jean Dupont');
-        $res->assertJsonPath('paiements.0.transaction_id', 'TX-1');
-        $res->assertJsonPath('courriers.0.doc_exists', false);
-        $res->assertJsonPath('contrats.0.doc_exists', false);
-        $res->assertJsonPath('kyc.0.doc_exists_identite', false);
-        $res->assertJsonPath('kyc.0.doc_exists', false);
-        $res->assertJsonPath('tickets.0.client_nom', 'Jean Dupont');
-        $res->assertJsonPath('messages.0.content', 'Bonjour');
+        // Enrichissement : client_nom joint, doc_exists calculé (fichiers absents → false).
+        // Contrat front (lib/dashboard-types.ts AdminLists) : chaque collection est
+        // un paginateur { data: [...] } — les items sont sous <clé>.data.<i>.
+        $res->assertJsonPath('abonnements.data.0.client_nom', 'Jean Dupont');
+        $res->assertJsonPath('paiements.data.0.transaction_id', 'TX-1');
+        $res->assertJsonPath('courriers.data.0.doc_exists', false);
+        $res->assertJsonPath('contrats.data.0.doc_exists', false);
+        $res->assertJsonPath('kyc.data.0.doc_exists_identite', false);
+        $res->assertJsonPath('kyc.data.0.doc_exists', false);
+        $res->assertJsonPath('tickets.data.0.client_nom', 'Jean Dupont');
+        $res->assertJsonPath('messages.data.0.content', 'Bonjour');
     }
 
     public function test_lists_doc_exists_true_quand_fichier_present(): void
@@ -152,7 +154,7 @@ class AdminDashboardTest extends TestCase
 
         $res = $this->actingAs($admin)->getJson('/api/v1/admin/lists');
 
-        $res->assertStatus(200)->assertJsonPath('courriers.0.doc_exists', true);
+        $res->assertStatus(200)->assertJsonPath('courriers.data.0.doc_exists', true);
         unlink(storage_path('uploads').'/'.$rel);
     }
 

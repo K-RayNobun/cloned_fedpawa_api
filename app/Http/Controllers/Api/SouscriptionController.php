@@ -135,6 +135,17 @@ class SouscriptionController extends Controller
             ];
             $input['pack'] = (string) ($input['pack'] ?? ($typeActifToPack[$input['typeActif'] ?? ''] ?? 'oapi-standard'));
             $input['periodicite'] = (string) ($input['periodicite'] ?? 'mensuel');
+
+            // Garde D6 (jamais de prix 0 silencieux) : un pack inconnu du catalogue
+            // serveur est un 422 de validation explicite — sinon prixServeur() => 0.0
+            // remontait en exception fatale « Prix invalide » (500 opaque, SouscriptionService:34).
+            if (! array_key_exists($input['pack'], self::PACKS_SERVER)) {
+                return response()->json([
+                    'message' => 'Pack de souscription inconnu.',
+                    'errors' => ['pack' => ["Le pack « {$input['pack']} » n'existe pas dans le catalogue."]],
+                ], 422);
+            }
+
             $input['prix'] = $this->prixServeur($input['pack'], $input['periodicite']);
 
             // 2. Initialiser la souscription

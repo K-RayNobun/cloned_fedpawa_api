@@ -88,7 +88,8 @@ class RegressionContactProfileTest extends TestCase
         ]);
 
         $res->assertStatus(200)
-            ->assertJson(['message' => 'Merci ! Votre message a bien été envoyé.']);
+            ->assertJson(['message' => 'Merci ! Votre message a bien été envoyé. Nous vous répondrons sous 24h ouvrées.'])
+            ->assertJsonMissing(['error']);
         $this->assertDatabaseMissing('contact_messages', ['email' => 'bot-espaces@spam.example']);
         $this->assertSame(0, (int) DB::table('contact_messages')->where('email', 'bot-espaces@spam.example')->count());
     }

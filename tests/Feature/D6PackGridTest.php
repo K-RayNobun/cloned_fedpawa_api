@@ -3,9 +3,10 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Api\PaymentLinkController;
+use App\Services\CampayService;
 use App\Http\Controllers\Api\SouscriptionController;
 use App\Http\Controllers\Api\SouscriptionNouveauFluxController;
-use PHPUnit\Framework\TestCase;
+use Tests\TestCase;
 
 /**
  * Test de coherence D6 (mission fusion FEDPAWA).
@@ -17,7 +18,9 @@ use PHPUnit\Framework\TestCase;
  * Grille D6 : national 25 000 / 45 000 / 70 000 FCFA,
  *             international 50 000 / 110 000 / 175 000 FCFA.
  *
- * Ce test est volontairement sans base de donnees (TestCase pur) : il
+ * Sans base de donnees (aucune interrogation de la DB dans les assertions) :
+ * Tests\TestCase boote le framework (façades requises par CampayService via
+ * FedpawaConfig) mais aucune RefreshDatabase — le test reste gratuit. Il
  * protege le fix D6 (commit fix/d6-packs) contre toute regression future.
  */
 class D6PackGridTest extends TestCase
@@ -56,7 +59,10 @@ class D6PackGridTest extends TestCase
     {
         $methode = new \ReflectionMethod(PaymentLinkController::class, 'prixPourPack');
         $methode->setAccessible(true);
-        $controleur = new PaymentLinkController();
+        // Le constructeur exige CampayService : instantiation sans conteneur
+        // interdite depuis l'ajout de la dépendance (CampayService accepte les
+        // credentials par defaut sans aucune config requise pour prixPourPack).
+        $controleur = new PaymentLinkController(new CampayService());
 
         foreach (self::GRILLE_D6 as $pack => $prix) {
             $this->assertSame(

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Admin;
 use App\Models\Client;
 use App\Models\PasswordReset;
+use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,9 @@ class AuthParityTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** Code OTP capté par l'espion sendOtp (voir capturerOtp). */
+    private ?string $otpCapte = null;
+
     private const PASSWORD = 'Secret123';
 
     private array $validPayload = [
@@ -44,7 +48,8 @@ class AuthParityTest extends TestCase
     {
         $this->postJson('/api/v1/auth/register', $this->validPayload)
             ->assertStatus(201)
-            ->assertExactJson(['message' => 'Compte créé avec succès']);
+            // Contrat actuel (gating e-mail) : la réponse porte l'état de vérification.
+            ->assertExactJson(['message' => 'Compte créé avec succès', 'email_verified' => false]);
 
         $this->assertDatabaseHas('clients', [
             'email' => 'jean@fedpawa.test',
@@ -121,6 +126,7 @@ class AuthParityTest extends TestCase
                 'name' => 'Jean Dupont',
                 'email' => 'jean@fedpawa.test',
                 'kyc_status' => null,
+                'email_verified' => false,
             ]);
     }
 
@@ -227,7 +233,9 @@ class AuthParityTest extends TestCase
         ])->assertStatus(401)->assertExactJson([
             'error' => 'Ceci est un compte administrateur. Utilisez la page d\'accès admin: /admin_dashboard.html',
         ]);
-        $this->assertDatabaseMissing('login_throttle', ['identifier' => 'admin.parity@fedpawa.test']);
+        // Parité PHP client : l'échec d'un compte admin est compté côté throttle
+        // (« échec throttle compté », AuthController::login) — verrouillage commun.
+        $this->assertDatabaseHas('login_throttle', ['identifier' => 'admin.parity@fedpawa.test']);
     }
 
     // ------------------------------------------------------------------
@@ -256,6 +264,7 @@ class AuthParityTest extends TestCase
                 'name' => 'Jean Dupont',
                 'email' => 'jean@fedpawa.test',
                 'kyc_status' => null,
+                'email_verified' => false,
             ]);
 
         // Logout révoque le token courant : /me redevient anonyme, /logout 401
@@ -326,14 +335,15 @@ class AuthParityTest extends TestCase
     public function test_otp_verify_ok_puis_reset_ok(): void
     {
         $this->postJson('/api/v1/auth/register', $this->validPayload)->assertStatus(201);
+        $this->capturerOtp();
 
         $this->postJson('/api/v1/auth/password/forgot', ['email' => 'jean@fedpawa.test'])
             ->assertStatus(200)
             ->assertExactJson(['message' => 'Si cet e-mail existe, un code de réinitialisation a été envoyé.']);
 
-        // Récupère le code injecté (tests : Hash non applicable → stocké en clair)
+        // Récupère le code capté à la source du transport (sendOtp espion)
         $hash = PasswordReset::where('used', 0)->orderByDesc('id')->first()->token_hash;
-        $otp = $this->decodeTestOtp($hash);
+        $otp = $this->otpCapturé($hash);
 
         // OTP invalide → 400 (parité PHP)
         $this->postJson('/api/v1/auth/otp/verify', [
@@ -402,10 +412,11 @@ class AuthParityTest extends TestCase
     public function test_reset_mot_de_passe_trop_faible_400(): void
     {
         $this->postJson('/api/v1/auth/register', $this->validPayload)->assertStatus(201);
+        $this->capturerOtp();
         $this->postJson('/api/v1/auth/password/forgot', ['email' => 'jean@fedpawa.test'])->assertStatus(200);
 
         $hash = PasswordReset::where('used', 0)->orderByDesc('id')->first()->token_hash;
-        $otp = $this->decodeTestOtp($hash);
+        $otp = $this->otpCapturé($hash);
 
         $this->postJson('/api/v1/auth/password/reset', [
             'email' => 'jean@fedpawa.test',
@@ -430,19 +441,29 @@ class AuthParityTest extends TestCase
     }
 
     /**
-     * Le code OTP est hashé en prod (Hash::make). En test, on le récupère
-     * depuis la log (chaîne « [OTP-DEV] code pour <email> : <code> »),
-     * parité error_log du PHP source.
+     * Le code OTP est hashé et N'EST JAMAIS écrit dans les logs (règle sécurité
+     * signature/audit : aucun code en clair, ni log ni réponse). Le test capture
+     * donc le code à la source du transport : NotificationService::sendOtp via
+     * un mock espion (le contrôleur l'appelle après Hash::make en base).
      */
-    private function decodeTestOtp(string $hash): string
+    private function capturerOtp(): void
     {
-        $log = file_get_contents(storage_path('logs/laravel.log'));
-        preg_match_all('/\[OTP-DEV\] code pour ([^\s]+) : (\d{6})/', $log ?: '', $m);
-        $this->assertNotEmpty($m[2], 'Code OTP de test introuvable dans la log');
+        $this->otpCapte = null;
+        $this->mock(NotificationService::class, function ($mock) {
+            $mock->shouldReceive('sendOtp')->andReturnUsing(function ($email, $code) {
+                $this->otpCapte = (string) $code;
 
-        $otp = $m[2][count($m[2]) - 1];
-        $this->assertTrue(Hash::check($otp, $hash), 'OTP de la log ne correspond pas au hash');
+                return true;
+            })->byDefault();
+        });
+    }
 
-        return $otp;
+    /** Récupère l'OTP capté par capturerOtp() et vérifie le hash en base. */
+    private function otpCapturé(string $hash): string
+    {
+        $this->assertNotEmpty($this->otpCapte, 'Code OTP non capté par NotificationService::sendOtp');
+        $this->assertTrue(Hash::check($this->otpCapte, $hash), 'OTP capté ne correspond pas au hash');
+
+        return $this->otpCapte;
     }
 }
