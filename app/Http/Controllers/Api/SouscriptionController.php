@@ -158,7 +158,12 @@ class SouscriptionController extends Controller
             // le montant réel sera facturé plus tard (facture émise par l'admin).
             $devis = ((float) ($input['prix'] ?? 0)) <= 0.0;
             $transactionId = null;
-            if ($campayEnabled && ! $this->campay->isConfigured()) {
+            // Numéro de test simulé (+237672039863 / +237659542937) : la collecte
+            // est interceptée par CampayService (aucun appel réel) — on ne doit
+            // PAS dégrader en 503 faute de credentials, sinon le parcours de
+            // recette avec numéro de test est bloqué (BUG-003).
+            $telephoneTest = CampayService::isSimulatedPhone((string) ($input['telephone'] ?? ''));
+            if ($campayEnabled && ! $this->campay->isConfigured() && ! $telephoneTest) {
                 // Audit : CAMPAY_ENABLED actif mais aucun credential Campay
                 // => dégradation explicite, pas un 500 avec trace.
                 return response()->json([
@@ -419,7 +424,10 @@ class SouscriptionController extends Controller
             $statut = 'en_attente';
             $transactionId = (string) ($pay->transaction_id ?? '');
 
-            if ($campayEnabled && ! $this->campay->isConfigured()) {
+            // Transaction SIM- (numéro de test) : validée sans appel Campay,
+            // même sans credentials configurés (recette, BUG-003).
+            $transactionSim = str_starts_with($transactionId, 'SIM-');
+            if ($campayEnabled && ! $this->campay->isConfigured() && ! $transactionSim) {
                 // Audit : CAMPAY_ENABLED actif mais aucun credential Campay
                 // (token ni user/password) => dégradation explicite, pas un 500.
                 return response()->json([
@@ -429,7 +437,7 @@ class SouscriptionController extends Controller
 
             if ($campayEnabled && $transactionId !== '') {
                 // Numéro simulé : validation automatique sans appel Campay
-                if (str_starts_with($transactionId, 'SIM-')) {
+                if ($transactionSim) {
                     $statut = 'recu';
                     if ($pay) {
                         DB::table('paiements')->where('id', $pay->id)->update([
