@@ -13,6 +13,7 @@ use App\Services\OpenSignService;
 use App\Services\OtpService;
 use App\Services\PdfService;
 use App\Services\PushService;
+use App\Services\SimulationService;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Illuminate\Http\JsonResponse;
@@ -54,6 +55,7 @@ class SouscriptionNouveauFluxController extends Controller
         private OpenSignService $opensign,
         private NotificationService $notifier,
         private PushService $push,
+        private SimulationService $simulation,
     ) {}
 
     /** POST /api/v1/souscription-nouveau-flux/draft — Étape 1 : création du dossier DRAFT */
@@ -141,6 +143,13 @@ class SouscriptionNouveauFluxController extends Controller
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
+
+        // Filet de sécurité des événements simulés : au premier passage après
+        // l'échéance (45 s paiement / 30 s signature), l'événement s'exécute
+        // ici même si aucun worker de queue n'est actif. Idempotent.
+        $this->simulation->confirmationPaiementSiDue($draft);
+        $this->simulation->reussiteSignatureSiDue($draft->refresh());
+        $draft->refresh();
 
         return response()->json([
             'status' => 'ok',
@@ -405,7 +414,9 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
+        // Fix statut « paid_awaiting_signature » : produit par l'événement
+        // simulé « paiement détecté » (45 s) — attendu par le polling front.
+        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
             return response()->json(['error' => 'Le dossier doit avoir fait l\'objet d\'un paiement confirmé avant la demande d\'OTP.'], 400);
         }
 
@@ -422,6 +433,17 @@ class SouscriptionNouveauFluxController extends Controller
             $otpDelivered = $this->notifier->sendSignatureOtp($draft->signer_email, $otp);
         } catch (\Throwable $mailEx) {
             Log::warning('Échec envoi OTP signature: ' . $mailEx->getMessage());
+        }
+
+        // Événement simulé « réussite signature manuelle » (mandat recette) :
+        // si on est sûr à 100 % que tout est prêt et en place (paiement
+        // confirmé + client + e-mail valide + contrat générable + OTP
+        // effectivement délivré), l'événement de réussite est lancé 30 s
+        // après, puis le reste de la procédure (réception du service,
+        // déblocage Espace Client) est poursuivi automatiquement.
+        $simulationSignature = false;
+        if ($otpDelivered) {
+            $simulationSignature = $this->simulation->programmerReussiteSignature($draft->refresh(), $otpDelivered);
         }
 
         AuditLogger::log(
@@ -442,6 +464,9 @@ class SouscriptionNouveauFluxController extends Controller
             'email' => $draft->signer_email,
             'ttl_secondes' => self::OTP_SIGNATURE_TTL,
             'message' => 'Code OTP envoyé par e-mail. Valable 24 heures.',
+            'simulation' => $simulationSignature ? [
+                'signature_reussie_apres_secondes' => SimulationService::DELAI_SIGNATURE_SECONDES,
+            ] : null,
         ]);
     }
 
@@ -463,7 +488,7 @@ class SouscriptionNouveauFluxController extends Controller
         // On n'autorise la signature qu'après approbation du brouillon (awaiting_payment) et
         // paiement initié/confirmé (completed après webhook Campay). L'ancien statut
         // awaiting_signature n'existe plus dans le flux Preview → Paiement → Signature.
-        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
+        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
             return response()->json(['error' => 'La signature n\'est autorisée qu\' après confirmation du paiement.'], 403);
         }
 
@@ -594,6 +619,8 @@ class SouscriptionNouveauFluxController extends Controller
 
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
+        $collecteReussie = false;
+        $phone = '';
 
         if ($campayEnabled && $draft->prix > 0) {
             try {
@@ -601,6 +628,7 @@ class SouscriptionNouveauFluxController extends Controller
                 $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
+                $collecteReussie = strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL';
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
                 return response()->json([
@@ -614,6 +642,11 @@ class SouscriptionNouveauFluxController extends Controller
         $draft->update([
             'paiement_transaction_id' => $transactionId,
         ]);
+
+        // Événement simulé « paiement détecté » (mandat recette) : avec un
+        // numéro de test (+237672039863 / +237659542937), la confirmation du
+        // paiement est lancée AUTOMATIQUEMENT 45 s après l'initiation.
+        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie);
 
         AuditLogger::log(
             'CONTRACT_PAIEMENT_INITIE',
@@ -634,6 +667,9 @@ class SouscriptionNouveauFluxController extends Controller
             'transaction_id' => $transactionId,
             'montant' => $draft->prix,
             'message' => 'Paiement initié. Une fois confirmé, le dossier passe en COMPLETED.',
+            'simulation' => $simulationProgrammee ? [
+                'paiement_confirme_apres_secondes' => SimulationService::DELAI_PAIEMENT_SECONDES,
+            ] : null,
         ]);
     }
 
@@ -709,6 +745,11 @@ class SouscriptionNouveauFluxController extends Controller
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
+
+        // Filet de sécurité événement simulé « paiement détecté » (+45 s).
+        $this->simulation->confirmationPaiementSiDue($draft);
+        $this->simulation->reussiteSignatureSiDue($draft->refresh());
+        $draft->refresh();
 
         return response()->json([
             'status' => $draft->statut,

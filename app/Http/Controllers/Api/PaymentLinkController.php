@@ -7,6 +7,7 @@ use App\Models\Client;
 use App\Models\ContractDraft;
 use App\Services\CampayService;
 use App\Services\FedpawaConfig;
+use App\Services\SimulationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -17,6 +18,7 @@ class PaymentLinkController extends Controller
 {
     public function __construct(
         private CampayService $campay,
+        private SimulationService $simulation,
     ) {}
 
     /** GET /payment/{token} — Page de paiement associée au token (publique, pas d'auth:sanctum) */
@@ -92,6 +94,7 @@ class PaymentLinkController extends Controller
                 $client = Client::find((int) $draft->client_id);
                 $payment = $this->campay->collect($effectiveAmount, (string) $normalizedPhone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
+                $collecteReussie = strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL';
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
                 return response()->json(['error' => 'Impossible d\'initier le paiement.'], 502);
@@ -103,6 +106,11 @@ class PaymentLinkController extends Controller
         $draft->update([
             'paiement_transaction_id' => $transactionId,
         ]);
+
+        // Événement simulé « paiement détecté » : avec un numéro de test, la
+        // confirmation est lancée automatiquement 45 s après l'initiation
+        // (parité avec le flux intégré SouscriptionNouveauFluxController::pay).
+        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie ?? false);
 
         Log::info('CONTRACT_PAIEMENT_INITIE', [
             'draft_id' => $draft->id,
@@ -119,6 +127,9 @@ class PaymentLinkController extends Controller
             'status' => 'payment_initiated',
             'transaction_id' => $transactionId,
             'montant' => $effectiveAmount,
+            'simulation' => $simulationProgrammee ? [
+                'paiement_confirme_apres_secondes' => SimulationService::DELAI_PAIEMENT_SECONDES,
+            ] : null,
         ]);
     }
 

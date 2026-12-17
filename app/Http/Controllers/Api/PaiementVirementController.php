@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ContractDraft;
+use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -276,6 +278,40 @@ class PaiementVirementController extends Controller
                 'date_validation' => now(),
                 'valide_par' => $user->id,
             ]);
+
+        // Fix BUG-006 : la validation admin d'un virement doit faire avancer
+        // le dossier — sans cela le draft restait « awaiting_payment », le
+        // polling front ne voyait jamais paid_awaiting_signature et le client
+        // était bloqué à l'étape paiement (parcours virement mort).
+        $draftIdDuPaiement = (int) ($paiement->draft_id ?? 0);
+        if ($draftIdDuPaiement > 0) {
+            $draftLie = ContractDraft::find($draftIdDuPaiement);
+            if ($draftLie && $draftLie->statut === 'awaiting_payment') {
+                $draftLie->update([
+                    'statut' => 'paid_awaiting_signature',
+                    'paiement_transaction_id' => $draftLie->paiement_transaction_id ?: ('VIR-'.$paiement->id),
+                ]);
+
+                try {
+                    AuditLogger::log(
+                        'CONTRACT_PAIEMENT_CONFIRME',
+                        (int) $draftLie->client_id,
+                        'client',
+                        json_encode([
+                            'flow_token' => $draftLie->flow_token,
+                            'transaction_id' => $draftLie->paiement_transaction_id,
+                            'montant' => $draftLie->prix,
+                            'statut_final' => 'paid_awaiting_signature',
+                            'mode' => 'virement',
+                            'virement_id' => $id,
+                            'timestamp_utc' => now()->toIso8601String(),
+                        ])
+                    );
+                } catch (\Throwable $e) {
+                    // Audit non bloquant
+                }
+            }
+        }
 
         try {
             AuditLogger::log('PAIEMENT_VIREMENT_VALIDE', $user->id, 'admin', 'Virement #' . $id . ' validé');

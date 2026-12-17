@@ -122,15 +122,40 @@ class CampayService
         return is_array($result) ? $result : [];
     }
 
-    /** Numéro de test simulé — paiement validé automatiquement sans USSD physique */
-    private const SIMULATED_PHONE = '659542937';
+    /**
+     * Numéros de test simulés (mandat recette 2026-12-17) — collecte validée
+     * automatiquement sans USSD physique. La CONFIRMATION effective du
+     * paiement est ensuite déclenchée 45 s après par SimulationService
+     * (événement « paiement détecté »), jamais immédiatement.
+     */
+    public const SIMULATED_PHONES = ['672039863', '659542937'];
+
+    /**
+     * Numéro de test ? Normalisation tolérante : chiffres uniquement,
+     * indicatif +237 / 237 facultatif.
+     */
+    public static function isSimulatedPhone(?string $phone): bool
+    {
+        $digits = preg_replace('/[^0-9]/', '', (string) $phone);
+        if ($digits === '') {
+            return false;
+        }
+        // 10 chiffres locaux (0XXXXXXXXX) -> retire le 0 de tête.
+        if (strlen($digits) === 10 && $digits[0] === '0') {
+            $digits = substr($digits, 1);
+        }
+        if (str_starts_with($digits, '237')) {
+            $digits = substr($digits, 3);
+        }
+
+        return in_array($digits, self::SIMULATED_PHONES, true);
+    }
 
     /** Initie une collecte Mobile Money. @return array<string,mixed> */
     public function collect(float $amount, string $phone, string $reference): array
     {
         // Numéro simulé : paiement validé automatiquement sans Campay réel
-        $normalizedPhone = preg_replace('/[^0-9]/', '', $phone);
-        if ($normalizedPhone === self::SIMULATED_PHONE || $normalizedPhone === '237'.self::SIMULATED_PHONE) {
+        if (self::isSimulatedPhone($phone)) {
             $this->log('Collecte simulée pour numéro de test '.$phone.' — référence '.$reference);
             return [
                 'status' => 'SUCCESSFUL',

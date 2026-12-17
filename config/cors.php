@@ -10,7 +10,13 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['https://www.fedpawa.com'],
+    // Origine de production + origines de recette locales (env CORS_ALLOWED_ORIGINS,
+    // liste séparée par des virgules — ex : http://localhost:3000). En production
+    // la variable est absente : le comportement reste identique à l'origine unique.
+    'allowed_origins' => array_values(array_filter(array_merge(
+        ['https://www.fedpawa.com'],
+        array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', '')))
+    ))),
 
     'allowed_origins_patterns' => [],
 
