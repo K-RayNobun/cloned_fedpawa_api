@@ -16,6 +16,10 @@ class ContractDraft extends Model
         'session_id', 'paiement_transaction_id', 'otp_verified_at',
         'restoration_token', 'restoration_expires_at',
         'payment_email', 'payment_token', 'payment_expires_at',
+        // Événements simulés de recette (SimulationService) : sans ces clés,
+        // la programmation des délais 45 s / 30 s était silencieusement
+        // ignorée (mass assignment).
+        'simulation_payment_at', 'simulation_signature_at',
     ];
 
     protected $casts = [
@@ -24,6 +28,8 @@ class ContractDraft extends Model
         'otp_verified_at' => 'datetime',
         'restoration_expires_at' => 'datetime',
         'payment_expires_at' => 'datetime',
+        'simulation_payment_at' => 'datetime',
+        'simulation_signature_at' => 'datetime',
     ];
 
     public function client()

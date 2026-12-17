@@ -110,7 +110,7 @@ class PaymentLinkController extends Controller
         // Événement simulé « paiement détecté » : avec un numéro de test, la
         // confirmation est lancée automatiquement 45 s après l'initiation
         // (parité avec le flux intégré SouscriptionNouveauFluxController::pay).
-        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie ?? false);
+        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie ?? false, SimulationService::DELAI_PAIEMENT_SECONDES, $normalizedPhone);
 
         Log::info('CONTRACT_PAIEMENT_INITIE', [
             'draft_id' => $draft->id,
@@ -130,6 +130,34 @@ class PaymentLinkController extends Controller
             'simulation' => $simulationProgrammee ? [
                 'paiement_confirme_apres_secondes' => SimulationService::DELAI_PAIEMENT_SECONDES,
             ] : null,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/souscription/payment-link/consume — Consomme le jeton du
+     * lien de paiement reçu par e-mail (sans auth, jeton à usage unique de
+     * 30 minutes). Contrat attendu par PaiementDynamiqueClient :
+     * { status, draft_id, flow_token, montant, message }.
+     * BUG-009 : cette route n'existait pas côté backend — la page de
+     * paiement du lien e-mail renvoyait 404 sur le consume.
+     */
+    public function consume(Request $request)
+    {
+        $data = $request->validate([
+            'token' => 'required|string',
+        ]);
+
+        $draft = ContractDraft::where('payment_token', $data['token'])->first();
+        if (! $draft || ($draft->payment_expires_at && $draft->payment_expires_at->isPast())) {
+            return response()->json(['error' => 'Lien de paiement invalide ou expiré.'], 400);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'draft_id' => $draft->id,
+            'flow_token' => $draft->flow_token,
+            'montant' => (float) $draft->prix,
+            'message' => 'Facture chargée.',
         ]);
     }
 

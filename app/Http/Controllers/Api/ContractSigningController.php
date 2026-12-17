@@ -226,24 +226,55 @@ class ContractSigningController extends Controller
 
         $records = $query->orderBy('created_at', 'desc')->get();
 
+        // BUG-011 : les contrats de domiciliation signés (table `contrats`,
+        // remplis par la souscription) n'apparaissaient JAMAIS dans l'onglet
+        // Contrats de l'espace client. On fusionne les contrats signés du
+        // client dans la même réponse (statut 'signed' + URL de téléchargement).
+        $clientId = $user ? DB::table('clients')->where('email', $user->email)->value('id') : null;
+        $contratsDomiciliation = [];
+        if ($clientId) {
+            $contratsDomiciliation = DB::table('contrats')
+                ->where('client_id', $clientId)
+                ->orderByDesc('date_signature')
+                ->get()
+                ->map(function ($c) use ($user) {
+                    return [
+                        'request_id' => 'CONTRAT-'.$c->id,
+                        'title' => 'Contrat de domiciliation — '.($c->type ?: 'domiciliation'),
+                        'status' => 'signed',
+                        'signer_email' => $user->email,
+                        'sender_email' => 'fedpawa@corporate-solutions.com',
+                        'signer_name' => $user->name,
+                        'sender_name' => 'FEDPAWA Corporate Solutions',
+                        'created_at' => $c->date_signature,
+                        'updated_at' => $c->date_signature,
+                        'document_hash' => null,
+                        'signed_pdf_url' => '/api/v1/document?type=contrat&id='.$c->id,
+                        'source_contract_id' => (int) $c->id,
+                    ];
+                })->all();
+        }
+
+        $mapping = $records->map(function ($r) {
+            return [
+                'request_id' => $r->request_id,
+                'title' => $r->title,
+                'status' => $r->status,
+                'signer_email' => $r->signer_email,
+                'sender_email' => $r->sender_email,
+                'signer_name' => $r->signer_name,
+                'sender_name' => $r->sender_name,
+                'created_at' => $r->created_at,
+                'updated_at' => $r->updated_at,
+                'document_hash' => $r->source_document_hash,
+                'signed_pdf_url' => $r->signed_pdf_url,
+                'source_contract_id' => $r->source_contract_id,
+            ];
+        })->all();
+
         return response()->json([
             'success' => true,
-            'contracts' => $records->map(function ($r) {
-                return [
-                    'request_id' => $r->request_id,
-                    'title' => $r->title,
-                    'status' => $r->status,
-                    'signer_email' => $r->signer_email,
-                    'sender_email' => $r->sender_email,
-                    'signer_name' => $r->signer_name,
-                    'sender_name' => $r->sender_name,
-                    'created_at' => $r->created_at,
-                    'updated_at' => $r->updated_at,
-                    'document_hash' => $r->source_document_hash,
-                    'signed_pdf_url' => $r->signed_pdf_url,
-                    'source_contract_id' => $r->source_contract_id,
-                ];
-            }),
+            'contracts' => array_merge($contratsDomiciliation, $mapping),
         ]);
     }
 

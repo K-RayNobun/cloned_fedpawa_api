@@ -322,6 +322,9 @@ Route::prefix('v1')->group(function (): void {
     // Consommation des jetons à usage unique (anti-prefetch) — SANS auth (lien public dans l'email)
     Route::post('/souscription/signature-link/consume', [SouscriptionNouveauFluxController::class, 'consumeSignatureLink']);
 
+    // BUG-009 : consume du lien de paiement (PaiementDynamiqueClient) — SANS auth
+    Route::post('/souscription/payment-link/consume', [PaymentLinkController::class, 'consume']);
+
     // Webhook Campay pour confirmation de paiement — PUBLIC (serveur-à-serveur, HMAC vérifié)
     Route::post('/souscription/webhook-campay', [SouscriptionNouveauFluxController::class, 'confirmPayment']);
 

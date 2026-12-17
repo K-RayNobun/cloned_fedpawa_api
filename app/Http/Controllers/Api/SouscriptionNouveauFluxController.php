@@ -652,7 +652,7 @@ class SouscriptionNouveauFluxController extends Controller
         // Événement simulé « paiement détecté » (mandat recette) : avec un
         // numéro de test (+237672039863 / +237659542937), la confirmation du
         // paiement est lancée AUTOMATIQUEMENT 45 s après l'initiation.
-        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie);
+        $simulationProgrammee = $this->simulation->programmerConfirmationPaiement($draft->refresh(), $collecteReussie, SimulationService::DELAI_PAIEMENT_SECONDES, $phone);
 
         AuditLogger::log(
             'CONTRACT_PAIEMENT_INITIE',

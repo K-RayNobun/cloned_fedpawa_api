@@ -52,9 +52,17 @@ class SimulationService
     /** Délai (secondes) avant l'événement « réussite signature manuelle ». */
     public const DELAI_SIGNATURE_SECONDES = 30;
 
-    /** Le paiement a-t-il été initié avec un numéro de test simulé ? */
-    public function paiementSimule(ContractDraft $draft): bool
+    /** Le paiement a-t-il été initié avec un numéro de test simulé ?
+     *  BUG-010 : utiliser le numéro RÉELLEMENT payé (saisi à l'étape
+     *  paiement), pas le téléphone du formulaire — sinon la simulation
+     *  45 s ne se déclenche jamais quand le client paie avec un numéro
+     *  de test différent de celui du dossier. */
+    public function paiementSimule(ContractDraft $draft, ?string $phonePaiement = null): bool
     {
+        if ($phonePaiement !== null && $phonePaiement !== '') {
+            return CampayService::isSimulatedPhone((string) $phonePaiement);
+        }
+
         $phone = $draft->contrat_data['telephone'] ?? '';
 
         return CampayService::isSimulatedPhone((string) $phone);
@@ -66,9 +74,9 @@ class SimulationService
      * (collecte simulée = réponse SUCCESSFUL), jamais sur une initiation
      * en échec : sinon on ne serait pas « sûr à 100 % ».
      */
-    public function programmerConfirmationPaiement(ContractDraft $draft, bool $collecteReussie, int $secondes = self::DELAI_PAIEMENT_SECONDES): bool
+    public function programmerConfirmationPaiement(ContractDraft $draft, bool $collecteReussie, int $secondes = self::DELAI_PAIEMENT_SECONDES, ?string $phonePaiement = null): bool
     {
-        if (! $collecteReussie || ! $this->paiementSimule($draft)) {
+        if (! $collecteReussie || ! $this->paiementSimule($draft, $phonePaiement)) {
             return false;
         }
 
