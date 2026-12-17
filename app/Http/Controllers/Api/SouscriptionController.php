@@ -158,30 +158,32 @@ class SouscriptionController extends Controller
             // le montant réel sera facturé plus tard (facture émise par l'admin).
             $devis = ((float) ($input['prix'] ?? 0)) <= 0.0;
             $transactionId = null;
-            // Numéro de test simulé (+237672039863 / +237659542937) : la collecte
-            // est interceptée par CampayService (aucun appel réel) — on ne doit
-            // PAS dégrader en 503 faute de credentials, sinon le parcours de
-            // recette avec numéro de test est bloqué (BUG-003).
+            $paiementDiffere = false;
+            // BUG-005 : la souscription est DÉJÀ créée à ce stade (store ci-dessus).
+            // Un 503/502 après création faisait perdre le dossier côté UI et
+            // créait des doublons d'abonnements à chaque retry. Dégradation
+            // gracieuse : le dossier est conservé, le paiement est différé
+            // (il sera initié depuis le flux unifié signature-paiement, où le
+            // client saisit son numéro — y compris un numéro de test simulé
+            // +237672039863 / +237659542937 intercepté par CampayService).
             $telephoneTest = CampayService::isSimulatedPhone((string) ($input['telephone'] ?? ''));
-            if ($campayEnabled && ! $this->campay->isConfigured() && ! $telephoneTest) {
-                // Audit : CAMPAY_ENABLED actif mais aucun credential Campay
-                // => dégradation explicite, pas un 500 avec trace.
-                return response()->json([
-                    'status' => 'payment_unavailable',
-                    'error' => "Le service de paiement Campay n'est pas configuré. Contactez le support (CAMPAY_APP_USERNAME/CAMPAY_APP_SECRET (ou CAMPAY_APP_ID/CAMPAY_APP_SECRET) ou CAMPAY_TOKEN manquants).",
-                ], 503);
+            $campayOperationnel = $campayEnabled && $this->campay->isConfigured();
+            if ($campayEnabled && ! $campayOperationnel && ! $telephoneTest) {
+                $paiementDiffere = true;
+                Log::warning('Souscription sans Campay opérationnel : paiement différé (dossier conservé)', [
+                    'subscription_id' => $sub['subscription_id'],
+                ]);
             }
-            if ($campayEnabled && ! $devis) {
+            if ($campayEnabled && ! $devis && ! $paiementDiffere) {
                 try {
                     $payment = $this->campay->collect((float) $input['prix'], (string) ($input['telephone'] ?? ''), 'SUB_'.$sub['subscription_id']);
                     $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
                 } catch (\Exception $e) {
                     report($e);
-
-                    return response()->json([
-                        'status' => 'payment_init_failed',
-                        'error' => "Impossible d'initier le paiement. Réessayez.",
-                    ], 502);
+                    // Dégradation gracieuse (BUG-005) : dossier conservé,
+                    // paiement différé au lieu d'un 502 qui perd le dossier.
+                    $paiementDiffere = true;
+                    $transactionId = null;
                 }
             } elseif (! $campayEnabled) {
                 // Mode démo : référence simulée, le « Vérifier Mon Paiement » la confirmera

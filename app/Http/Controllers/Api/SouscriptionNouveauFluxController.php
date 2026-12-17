@@ -297,7 +297,7 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
 
         // Envoyer l'e-mail avec le lien de paiement à l'adresse saisie par l'utilisateur (étape 2)
-        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/payment/' . $paymentToken;
+        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
         $this->notifier->sendPaymentLinkEmail(
             $validated['email'],
             [
@@ -987,7 +987,7 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
 
         // Lien vers la page de paiement publique /payment/{token}
-        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/payment/' . $paymentToken;
+        $paymentLink = config('app.url', 'https://www.fedpawa.com') . '/souscription-nouveau-flux/paiement/' . $paymentToken;
 
         AuditLogger::log(
             'CONTRACT_PAYMENT_LINK_GENERE',
