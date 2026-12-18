@@ -215,6 +215,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/mails', [AdminMailController::class, 'index']);
             Route::get('/mails/count', [AdminMailController::class, 'count']);
             Route::get('/mails/provider', [AdminMailController::class, 'provider']);
+            Route::get('/mails/segments', [AdminMailController::class, 'segments']);
             Route::post('/mails', [AdminMailController::class, 'store']);
             Route::post('/mails/tout-lu', [AdminMailController::class, 'toutLu']);
             Route::get('/mails/{id}', [AdminMailController::class, 'show'])->whereNumber('id');

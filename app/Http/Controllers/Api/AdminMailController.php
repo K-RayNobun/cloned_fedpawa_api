@@ -210,11 +210,108 @@ class AdminMailController extends Controller
     // ENVOI DE NOUVEAUX E-MAILS DEPUIS L'ADMIN
     // =========================================================
 
+    /**
+     * GET /api/v1/admin/mails/segments — segments de ciblage des destinataires
+     * (mandat 2026-12 : tous / souscrit ≥1 service / souscrit ce mois / nouveaux
+     * comptes / par service). Utilisé par le composer de l'espace mail admin.
+     */
+    public function segments(): JsonResponse
+    {
+        $moisDebut = now()->startOfMonth();
+        $prefixesService = [
+            'service_domiciliation' => ['national-', 'international-'],
+            'service_creation' => ['creation-'],
+            'service_fiscalite' => ['fiscalite-'],
+            'service_oapi' => ['oapi-'],
+            'service_contrats' => ['contrats-'],
+        ];
+
+        $libelles = [
+            'tous' => 'Tous les utilisateurs',
+            'souscrit' => 'Ont souscrit à au moins un service',
+            'souscrit_mois' => 'Ont souscrit un service ce mois-ci',
+            'nouveaux_mois' => 'Comptes créés ce mois-ci',
+            'service_domiciliation' => 'Souscripteurs Domiciliation',
+            'service_creation' => 'Souscripteurs Création d\'entreprise',
+            'service_fiscalite' => 'Souscripteurs Fiscalité',
+            'service_oapi' => 'Souscripteurs OAPI',
+            'service_contrats' => 'Souscripteurs Contrats',
+        ];
+
+        $comptes = [];
+        $comptes['tous'] = DB::table('clients')->whereNull('deleted_at')->count();
+        $comptes['souscrit'] = DB::table('clients')->whereNull('deleted_at')->whereIn('id', DB::table('abonnements')->select('client_id'))->count();
+        $comptes['souscrit_mois'] = DB::table('clients')->whereNull('deleted_at')->whereIn('id', DB::table('abonnements')->where('date_debut', '>=', $moisDebut)->select('client_id'))->count();
+        $comptes['nouveaux_mois'] = DB::table('clients')->whereNull('deleted_at')->where('created_at', '>=', $moisDebut)->count();
+        foreach ($prefixesService as $seg => $prefixes) {
+            $comptes[$seg] = DB::table('clients')->whereNull('deleted_at')->whereIn('id', DB::table('abonnements')->where(function ($qq) use ($prefixes) {
+                foreach ($prefixes as $p) {
+                    $qq->orWhere('pack', 'like', $p.'%');
+                }
+            })->select('client_id'))->count();
+        }
+
+        $segments = [];
+        foreach ($libelles as $id => $label) {
+            $segments[] = ['id' => $id, 'label' => $label, 'count' => (int) $comptes[$id]];
+        }
+
+        return response()->json(['segments' => $segments]);
+    }
+
+    /**
+     * Résout un segment en liste d'e-mails clients (max 500 envois par campagne).
+     */
+    private function emailsDuSegment(string $segment): array
+    {
+        $moisDebut = now()->startOfMonth();
+        $q = DB::table('clients')->whereNull('deleted_at')->select('email');
+        switch ($segment) {
+            case 'souscrit':
+                $q->whereIn('id', DB::table('abonnements')->select('client_id'));
+                break;
+            case 'souscrit_mois':
+                $q->whereIn('id', DB::table('abonnements')->where('date_debut', '>=', $moisDebut)->select('client_id'));
+                break;
+            case 'nouveaux_mois':
+                $q->where('created_at', '>=', $moisDebut);
+                break;
+            case 'service_domiciliation':
+                $q->whereIn('id', DB::table('abonnements')->where(function ($qq) {
+                    $qq->where('pack', 'like', 'national-%')->orWhere('pack', 'like', 'international-%');
+                })->select('client_id'));
+                break;
+            case 'service_creation':
+                $q->whereIn('id', DB::table('abonnements')->where('pack', 'like', 'creation-%')->select('client_id'));
+                break;
+            case 'service_fiscalite':
+                $q->whereIn('id', DB::table('abonnements')->where('pack', 'like', 'fiscalite-%')->select('client_id'));
+                break;
+            case 'service_oapi':
+                $q->whereIn('id', DB::table('abonnements')->where('pack', 'like', 'oapi-%')->select('client_id'));
+                break;
+            case 'service_contrats':
+                $q->whereIn('id', DB::table('abonnements')->where('pack', 'like', 'contrats-%')->select('client_id'));
+                break;
+            case 'tous':
+                break;
+            default:
+                return [];
+        }
+        return array_values(array_unique(array_filter(array_map(
+            fn ($r) => trim((string) $r->email),
+            $q->limit(500)->get()->all()
+        ))));
+    }
+
     /** POST /api/v1/admin/mails — envoyer un nouveau mail (admin). */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'destinataire' => ['required', 'email', 'max:255'],
+            'destinataire' => ['required_without_all:segment,destinataires', 'nullable', 'email', 'max:255'],
+            'destinataires' => ['nullable', 'array', 'max:500'],
+            'destinataires.*' => ['email', 'max:255'],
+            'segment' => ['nullable', 'string', 'max:64'],
             'copie' => ['nullable', 'array'],
             'copie.*' => ['email', 'max:255'],
             'sujet' => ['required', 'string', 'max:255'],
@@ -224,26 +321,48 @@ class AdminMailController extends Controller
             'pieces_jointes.*' => ['string', 'max:500'],
         ]);
 
+        // Résolution des destinataires : segment > liste > e-mail unique.
+        $segment = $validated['segment'] ?? null;
+        $emails = [];
+        if ($segment) {
+            $emails = $this->emailsDuSegment($segment);
+            if (empty($emails)) {
+                return response()->json([
+                    'error' => 'Segment vide',
+                    'detail' => "Aucun destinataire ne correspond au segment « {$segment} ».",
+                ], 422);
+            }
+        } elseif (! empty($validated['destinataires'])) {
+            $emails = array_values(array_unique($validated['destinataires']));
+        } else {
+            $emails = [$validated['destinataire']];
+        }
+
+        $destinatairePrincipal = $emails[0];
+
         $expediteur = config('mail.from.address', 'contact@fedpawa.com');
         $nomExpediteur = config('mail.from.name', 'FEDPAWA');
 
-        $mailEnvoye = MailEnvoye::create([
+        // Un enregistrement MailEnvoye par destinataire (traçabilité),
+        // UN SEUL envoi groupé (->to(array)) via le mailer actif
+        // (Resend API ou SMTP Private Email selon MAIL_MAILER).
+        $mailsEnvoyes = collect($emails)->map(fn ($email) => MailEnvoye::create([
             'expediteur' => $expediteur,
-            'destinataire' => $validated['destinataire'],
+            'destinataire' => $email,
             'copie' => $validated['copie'] ?? [],
             'sujet' => $validated['sujet'],
             'corps_texte' => $validated['corps_texte'],
             'corps_html' => $validated['corps_html'],
             'pieces_jointes' => $validated['pieces_jointes'] ?? [],
             'statut' => 'en_attente',
-        ]);
+        ]));
 
         try {
             $sujetComplet = $validated['sujet'];
             $html = $validated['corps_html'] ?? nl2br(e($validated['corps_texte'] ?? ''));
             $texte = $validated['corps_texte'] ?? strip_tags($validated['corps_html'] ?? '');
 
-            Mail::to($validated['destinataire'])
+            Mail::to($emails)
                 ->cc($validated['copie'] ?? [])
                 ->send(new EventMail(
                     'admin_courrier_sortant',
@@ -252,7 +371,7 @@ class AdminMailController extends Controller
                     [
                         'expediteur' => $expediteur,
                         'nom_expediteur' => $nomExpediteur,
-                        'destinataire' => $validated['destinataire'],
+                        'destinataire' => $destinatairePrincipal,
                         'sujet' => $sujetComplet,
                         'corps_html' => $html,
                         'corps_texte' => $texte,
@@ -261,30 +380,30 @@ class AdminMailController extends Controller
                     ]
                 ));
 
-            $mailEnvoye->update([
-                'statut' => 'envoye',
-                'envoye_le' => now(),
-            ]);
+            $mailsEnvoyes->each->update(['statut' => 'envoye', 'envoye_le' => now()]);
 
-            AuditLogger::log('ADMIN_MAIL_SENT', $mailEnvoye->id, 'admin', 'À: '.$request->string('destinataire'));
+            AuditLogger::log('ADMIN_MAIL_SENT', $mailsEnvoyes->first()->id, 'admin', 'À: '.count($emails).' destinataire(s)'.($segment ? " (segment {$segment})" : ''));
 
             return response()->json([
-                'message' => 'E-mail envoyé avec succès',
+                'message' => count($emails) > 1
+                    ? 'E-mail envoyé à '.count($emails).' destinataires avec succès'
+                    : 'E-mail envoyé avec succès',
+                'total' => count($emails),
                 'mail' => [
-                    'id' => $mailEnvoye->id,
-                    'destinataire' => $mailEnvoye->destinataire,
-                    'sujet' => $mailEnvoye->sujet,
+                    'id' => $mailsEnvoyes->first()->id,
+                    'destinataire' => $destinatairePrincipal,
+                    'sujet' => $validated['sujet'],
                     'statut' => 'envoye',
-                    'envoye_le' => $mailEnvoye->envoye_le?->toIso8601String(),
+                    'envoye_le' => now()->toIso8601String(),
                 ],
             ], 201);
         } catch (\Throwable $e) {
-            $mailEnvoye->update([
+            $mailsEnvoyes->each->update([
                 'statut' => 'echec',
                 'erreur' => $e->getMessage(),
             ]);
 
-            Log::warning('AdminMailController: échec envoi mail vers '.$request->string('destinataire').' : '.$e->getMessage());
+            Log::warning('AdminMailController: échec envoi mail vers '.count($emails).' destinataire(s) : '.$e->getMessage());
 
             return response()->json([
                 'error' => 'Échec de l\'envoi de l\'e-mail',
