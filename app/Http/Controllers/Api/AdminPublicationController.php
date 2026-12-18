@@ -120,8 +120,20 @@ class AdminPublicationController extends Controller
 
         $statutInput = $request->input('statut');
         $hasPublieLe = $request->filled('publie_le');
-        // programme, ou simple programmation (publie_le futur sans statut) => date future requise
-        $mustBeFuture = $statutInput === 'programme' || ($statutInput === null && $hasPublieLe);
+
+        // CORRECTIF (mandat 2026-12) : éditer une publication DÉJÀ PUBLIÉE
+        // (correction de faute, remplacement d'image) ne doit pas échouer sur
+        // la règle « publie_le futur ». La règle ne s'applique qu'aux intentions
+        // de PROGRAMMATION (statut programme explicite, ou date réellement
+        // modifiée). Une date identique à l'existant ou l'édition d'une
+        // publication déjà publiée est acceptée telle quelle.
+        $dateInchangement = $hasPublieLe
+            && $pub->publie_le !== null
+            && $this->memeDate($request->input('publie_le'), $pub->publie_le);
+        $dejaPubliee = $pub->statut === 'publie' && $statutInput === null;
+        $mustBeFuture = ($statutInput === 'programme' || ($statutInput === null && $hasPublieLe))
+            && ! $dateInchangement
+            && ! $dejaPubliee;
 
         $validated = $request->validate([
             'titre' => ['sometimes', 'required', 'string', 'max:200'],
@@ -158,6 +170,20 @@ class AdminPublicationController extends Controller
         $pub->save();
 
         return response()->json(['publication' => $this->resource($pub->load('medias'))]);
+    }
+
+    /** Compare une entrée de date à la valeur persistée (tolérance 1 minute). */
+    private function memeDate($entree, $persistee): bool
+    {
+        if ($entree === null || $persistee === null) {
+            return false;
+        }
+        try {
+            $a = Carbon::parse($entree);
+        } catch (\Throwable) {
+            return false;
+        }
+        return $a->diffInMinutes($persistee) < 1;
     }
 
     /** POST /api/v1/admin/publications/{id}/medias — upload fichier + type + ordre. */
