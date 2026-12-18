@@ -30,6 +30,21 @@ use App\Mail\EventMail;
 class AdminMailController extends Controller
 {
     public function __construct(private NotificationService $notifier) {}
+
+    /**
+     * GET /api/v1/admin/mails/provider — fournisseur d'envoi actif
+     * (bascule Resend / Private Email via mail.env MAIL_MAILER).
+     * Utilisé par l'UI admin pour afficher le badge du fournisseur.
+     */
+    public function provider(): JsonResponse
+    {
+        return response()->json([
+            'driver' => (string) config('mail.default'),
+            'from' => (string) config('mail.from.address'),
+            'from_name' => (string) config('mail.from.name'),
+            'resend_actif' => (string) config('mail.default') === 'resend',
+        ]);
+    }
     /** Ressource liste (sans les gros corps). */
     private function resourceResume(MailRecu $m): array
     {

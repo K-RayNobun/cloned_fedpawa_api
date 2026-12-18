@@ -214,6 +214,7 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware(CheckAdminRole::class)->prefix('admin')->group(function (): void {
             Route::get('/mails', [AdminMailController::class, 'index']);
             Route::get('/mails/count', [AdminMailController::class, 'count']);
+            Route::get('/mails/provider', [AdminMailController::class, 'provider']);
             Route::post('/mails', [AdminMailController::class, 'store']);
             Route::post('/mails/tout-lu', [AdminMailController::class, 'toutLu']);
             Route::get('/mails/{id}', [AdminMailController::class, 'show'])->whereNumber('id');
