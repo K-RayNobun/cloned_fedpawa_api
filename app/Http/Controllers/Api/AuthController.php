@@ -339,6 +339,9 @@ class AuthController extends Controller
             'role' => $isAdmin ? 'admin' : (string) ($client->role ?? 'client'),
             'name' => $isAdmin ? $user->name : (string) ($client->nom ?? $user->name),
             'email' => $isAdmin ? $user->email : (string) ($client->email ?? $user->email),
+            // Préremplissage des formulaires de souscription (front) :
+            // le téléphone saisi à l'inscription est renvoyé (modifiable côté client).
+            'telephone' => $isAdmin ? '' : (string) ($client->telephone ?? ''),
             'kyc_status' => $kycStatus,
             'email_verified' => $client ? $client->estVerifie() : false,
         ], 200);
