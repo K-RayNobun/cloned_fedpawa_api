@@ -119,7 +119,7 @@ class PdfService
         $map = [
             '[DOMICILIE_RCCM]' => $get('rccm', $data['rccm'] ?? "en cours d'immatriculation"),
             '[DOMICILIE_NIU]' => $get('niu', $data['niu'] ?? "en cours d'attribution"),
-            '[DOMICILIE_SIEGE]' => $get('siege', $data['adresse'] ?? '………'),
+            '[DOMICILIE_SIEGE]' => $get('siegeSocial', $data['siegeSocial'] ?? $data['adresse'] ?? '………'),
             '[DOMICILIE_REPRESENTANT]' => $rep,
             '[DOMICILIE_QUALITE]' => $get('qualite', $data['fonction'] ?? 'Représentant légal'),
             '[DOMICILIE_ENTREPRISE]' => $entreprise,

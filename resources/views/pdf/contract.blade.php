@@ -87,6 +87,18 @@
 </head>
 <body>
 
+<!-- En-tête de marque : logo à gauche, titre à droite -->
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #D4AF37; border-radius: 10px; padding: 12px 16px; margin-bottom: 22px; background: #FAF9F7;">
+    <div style="display: flex; align-items: center; gap: 10px;">
+        <div style="width: 44px; height: 44px; border-radius: 10px; background: #15294D; color: #D4AF37; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 15px; letter-spacing: 0.5px; flex-shrink: 0;">FC</div>
+        <div style="color: #15294D; font-weight: 700; font-size: 13px; line-height: 1.25;">FEDPAWA<br>CORPORATE SOLUTIONS</div>
+    </div>
+    <div style="text-align: right; color: #15294D; font-size: 12px; font-weight: 700; line-height: 1.35; text-transform: uppercase; letter-spacing: 0.4px;">
+        FEDPAWA CORPORATE SOLUTIONS SARL<br>
+        <span style="font-weight: 600; font-size: 11px;">Convention de Domiciliation</span>
+    </div>
+</div>
+
 <h1>CONVENTION DE DOMICILIATION & SERVICES</h1>
 
 <p style="text-align: center; margin: 20px 0;"><strong>PREÁMABLE</strong></p>
