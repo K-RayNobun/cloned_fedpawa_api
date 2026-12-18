@@ -163,26 +163,11 @@ class PaymentLinkController extends Controller
 
     /**
      * Récupère le prix d'un pack depuis le catalogue serveur.
-     * Doit rester synchronisé avec SouscriptionNouveauFluxController::PACKS_SERVER.
+     * SOURCE UNIQUE : config/tarifs.php (miroir front lib/tarifs.ts).
      */
     private function prixPourPack(string $pack): float
     {
-        $packs = [
-            // Grille D6 (arbitrage mission, 2026-12) - Fix D6 :
-            // national-premium 75000 -> 70000 ; ajout international-premium (absent => prix 0).
-            'national-essential' => 25000,
-            'national-business' => 45000,
-            'national-premium' => 70000,
-            'international-essential' => 50000,
-            'international-business' => 110000,
-            'international-premium' => 175000,
-            // Alias historiques (basic/pro) depreces : compatibilite dossiers anciens uniquement.
-            'national-basic' => 25000,
-            'national-pro' => 45000,
-            'international-basic' => 120000,
-            'international-pro' => 200000,
-        ];
-        return (float) ($packs[$pack] ?? 0);
+        return (float) (config('tarifs.packs')[$pack] ?? 0);
     }
 
     /**

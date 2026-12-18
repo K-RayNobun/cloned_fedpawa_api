@@ -25,26 +25,21 @@ use Illuminate\Support\Facades\Storage;
 
 class SouscriptionNouveauFluxController extends Controller
 {
-    /** Catalogue de packs côté serveur (prix mensuel en FCFA — source de vérité).
+    /** Catalogue de packs côté serveur (prix mensuel en FCFA).
+     * SOURCE UNIQUE : config/tarifs.php (miroir front lib/tarifs.ts).
      * Doit rester synchronisé avec fedpawa-next/components/souscription-generique/specs/domiciliation.json
      * et fedpawa-next/components/tunnel-souscription/plans.ts
      */
-    private const PACKS_SERVER = [
-        // Grille D6 (arbitrage mission, 2026-12) : source specs/domiciliation.json feat/fusion.
-        // Fix D6 : national-premium 75000 -> 70000 ; ajout international-premium (absent => prix 0).
-        'national-essential' => 25000,
-        'national-business' => 45000,
-        'national-premium' => 70000,
-        'international-essential' => 50000,
-        'international-business' => 110000,
-        'international-premium' => 175000,
-        // Alias historiques (basic/pro) : conserves pour compatibilite des dossiers anciens,
-        // depreces - ne plus les referencer dans l'UI.
-        'national-basic' => 25000,
-        'national-pro' => 45000,
-        'international-basic' => 120000,
-        'international-pro' => 200000,
-    ];
+    private function grillePacks(): array
+    {
+        return config('tarifs.packs');
+    }
+
+    /** Multiplicateurs de périodicité. */
+    private function periodesMois(): array
+    {
+        return config('tarifs.periodes_mois', ['mensuel' => 1, 'semestriel' => 6, 'annuel' => 12]);
+    }
 
     /** TTL OTP signature : 24 heures (86400 secondes). */
     private const OTP_SIGNATURE_TTL = 86400;
@@ -870,8 +865,8 @@ class SouscriptionNouveauFluxController extends Controller
     /** Recalcule le prix officiel côté serveur. */
     private function prixServeur(string $pack, ?string $periodicite = null): float
     {
-        $prixMensuel = self::PACKS_SERVER[strtolower(trim($pack))] ?? 0.0;
-        $mois = ['mensuel' => 1, 'semestriel' => 6, 'annuel' => 12][$periodicite ?? 'mensuel'] ?? 1;
+        $prixMensuel = $this->grillePacks()[strtolower(trim($pack))] ?? 0.0;
+        $mois = $this->periodesMois()[$periodicite ?? 'mensuel'] ?? 1;
         return (float) $prixMensuel * (float) $mois;
     }
 

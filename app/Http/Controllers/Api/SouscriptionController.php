@@ -29,45 +29,17 @@ use Illuminate\Support\Facades\Storage;
  */
 class SouscriptionController extends Controller
 {
-    /** Catalogue de packs côté serveur (prix mensuel en FCFA — source de vérité). */
-    private const PACKS_SERVER = [
-        // Alias historiques (basic/pro) depreces : compatibilite dossiers anciens uniquement.
-        // Fix D6 : la cle 'national-premium' => 75000 dupliquee ici (le dernier doublon PHP
-        // l'emportait silencieusement) est supprimee - la grille D6 fait foi ci-dessous.
-        'national-basic' => 25000,
-        'national-pro' => 45000,
-        'international-basic' => 120000,
-        'international-pro' => 200000,
-        // Grille D6 (arbitrage mission, 2026-12) - source specs/domiciliation.json feat/fusion
-        'national-essential' => 25000,
-        'national-business' => 45000,
-        'national-premium' => 70000,
-        'international-essential' => 50000,
-        'international-business' => 110000,
-        'international-premium' => 175000,
-        // Packs OAPI (Protection de la propriété intellectuelle)
-        'oapi-marque' => 200000,
-        'oapi-logo' => 200000,
-        'oapi-logiciel' => 200000,
-        'oapi-dessin' => 200000,
-        'oapi-brevet' => 200000,
-        'oapi-standard' => 200000,
-        // Packs Contrats (Rédaction de contrats)
-        'contrats-standard' => 50000,
-        'contrats-premium' => 100000,
-        // Packs Conseil fiscal
-        'fiscalite-starter' => 35000,
-        'fiscalite-pro' => 65000,
-        'fiscalite-premium' => 120000,
-        'fiscalite-corporate' => 200000,
-    ];
+    /** Catalogue de packs côté serveur — SOURCE UNIQUE : config/tarifs.php (miroir front lib/tarifs.ts). */
+    private function grillePacks(): array
+    {
+        return config('tarifs.packs');
+    }
 
-    /** Multiplicateurs de périodicité (en mois). */
-    private const PERIODICITE_MOIS = [
-        'mensuel' => 1,
-        'semestriel' => 6,
-        'annuel' => 12,
-    ];
+    /** Multiplicateurs de périodicité. */
+    private function periodesMois(): array
+    {
+        return config('tarifs.periodes_mois', ['mensuel' => 1, 'semestriel' => 6, 'annuel' => 12]);
+    }
 
     /**
      * Recalcule le prix officiel côté serveur depuis le pack et la périodicité.
@@ -78,8 +50,8 @@ class SouscriptionController extends Controller
      */
     private function prixServeur(string $pack, ?string $periodicite = null): float
     {
-        $prixMensuel = self::PACKS_SERVER[$pack] ?? 0.0;
-        $mois = self::PERIODICITE_MOIS[$periodicite ?? 'mensuel'] ?? 1;
+        $prixMensuel = $this->grillePacks()[$pack] ?? 0.0;
+        $mois = $this->periodesMois()[$periodicite ?? 'mensuel'] ?? 1;
 
         return (float) $prixMensuel * (float) $mois;
     }
@@ -139,7 +111,7 @@ class SouscriptionController extends Controller
             // Garde D6 (jamais de prix 0 silencieux) : un pack inconnu du catalogue
             // serveur est un 422 de validation explicite — sinon prixServeur() => 0.0
             // remontait en exception fatale « Prix invalide » (500 opaque, SouscriptionService:34).
-            if (! array_key_exists($input['pack'], self::PACKS_SERVER)) {
+            if (! array_key_exists($input['pack'], $this->grillePacks())) {
                 return response()->json([
                     'message' => 'Pack de souscription inconnu.',
                     'errors' => ['pack' => ["Le pack « {$input['pack']} » n'existe pas dans le catalogue."]],
