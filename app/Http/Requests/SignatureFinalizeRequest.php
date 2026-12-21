@@ -19,7 +19,9 @@ class SignatureFinalizeRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'otp' => ['required', 'string'],
+            // Mandat 2026-12-21 : plus d'OTP de signature — champ accepté
+            // (compat anciens clients) mais ignoré par le contrôleur.
+            'otp' => ['nullable', 'string'],
             'sub_id' => ['required', 'integer', 'min:1'],
             'client_id' => ['required', 'integer', 'min:1'],
         ];
@@ -29,7 +31,6 @@ class SignatureFinalizeRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'otp.required' => 'Champs manquants',
             'sub_id.required' => 'Champs manquants',
             'client_id.required' => 'Champs manquants',
         ];

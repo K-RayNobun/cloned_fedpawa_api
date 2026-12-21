@@ -47,9 +47,10 @@ class SouscriptionTunnelTest extends TestCase
 
         $response->assertStatus(200)
             ->assertJsonPath('status', 'payment_pending')
-            // Audit sécurité : l'OTP n'est exposé QUE en mode démo explicite
-            // (clé renommée signature_otp -> otp_demo lors du durcissement).
-            ->assertJsonStructure(['transaction_id', 'subscription_id', 'client_id', 'otp_demo']);
+            // Mandat 2026-12-21 : plus d'OTP de signature — la réponse ne
+            // contient plus aucune clé otp (aucun e-mail « code de signature »).
+            ->assertJsonStructure(['transaction_id', 'subscription_id', 'client_id'])
+            ->assertJsonMissing(['otp_demo']);
 
         $subId = $response->json('subscription_id');
         $this->assertSame($clientId, $response->json('client_id'));
@@ -62,8 +63,8 @@ class SouscriptionTunnelTest extends TestCase
             'client_id' => $clientId, 'statut' => 'en_attente',
             'transaction_id' => 'DEMO-SUB-'.$subId,
         ]);
-        // OTP de signature généré et vérifiable (parité renvoi démo)
-        $this->assertTrue(OtpService::verify($clientId, (string) $response->json('otp_demo')));
+        // Mandat 2026-12-21 : aucun OTP de signature n'est plus généré.
+        $this->assertNull(\Illuminate\Support\Facades\Cache::store('file')->get('otp_'.$clientId));
     }
 
     public function test_etape1_rejette_email_invalide_avec_message_source(): void
@@ -124,10 +125,9 @@ class SouscriptionTunnelTest extends TestCase
             'client_id' => $clientId, 'montant' => 45900, 'mode_paiement' => 'campay',
             'transaction_id' => 'TX-SIGN-1', 'date' => now()->format('Y-m-d H:i:s'), 'statut' => 'recu',
         ]);
-        $otp = OtpService::generate($clientId);
-
+        // Mandat 2026-12-21 : plus d'OTP — signature directe.
         $response = $this->actingAs($user)->postJson('/api/v1/signature', [
-            'sub_id' => $subId, 'client_id' => $clientId, 'otp' => $otp,
+            'sub_id' => $subId, 'client_id' => $clientId,
         ]);
 
         $response->assertStatus(200)
@@ -139,8 +139,6 @@ class SouscriptionTunnelTest extends TestCase
         $this->assertNotNull($contrat);
         $this->assertSame('domiciliation', $contrat->type);
         $this->assertFileExists(storage_path('app/private/documents/contrat_'.$subId.'.pdf'));
-        // OTP consommé (parité OtpService::clear)
-        $this->assertFalse(OtpService::verify($clientId, $otp));
     }
 
     public function test_etape3_signature_sans_paiement_recu_refuse_402(): void
@@ -159,8 +157,10 @@ class SouscriptionTunnelTest extends TestCase
         ])->assertStatus(402)->assertJsonPath('error', 'Paiement non confirmé. Utilisez « Vérifier Mon Paiement » avant de signer.');
     }
 
-    public function test_etape3_signature_mauvais_otp_refuse_400(): void
+    public function test_etape3_signature_sans_otp_reussit(): void
     {
+        // Mandat 2026-12-21 : plus d'OTP de signature — même un mauvais code
+        // (ancien client) est ignoré, la signature passe sans OTP.
         ['id' => $clientId, 'user' => $user] = $this->businessClient('tunnel7@example.com');
         $subId = (int) DB::table('abonnements')->insertGetId([
             'client_id' => $clientId, 'pack' => 'national-essential', 'prix' => 25000,
@@ -173,7 +173,7 @@ class SouscriptionTunnelTest extends TestCase
 
         $this->actingAs($user)->postJson('/api/v1/signature', [
             'sub_id' => $subId, 'client_id' => $clientId, 'otp' => '000000',
-        ])->assertStatus(400)->assertJsonPath('error', 'Signature invalide');
+        ])->assertStatus(200);
     }
 
     public function test_signature_service_non_domiciliation_sans_contrat(): void
@@ -187,10 +187,9 @@ class SouscriptionTunnelTest extends TestCase
             'client_id' => $clientId, 'montant' => 150000, 'mode_paiement' => 'campay',
             'transaction_id' => 'TX-ND-1', 'date' => now()->format('Y-m-d H:i:s'), 'statut' => 'recu',
         ]);
-        $otp = OtpService::generate($clientId);
 
         $response = $this->actingAs($user)->postJson('/api/v1/signature', [
-            'sub_id' => $subId, 'client_id' => $clientId, 'otp' => $otp,
+            'sub_id' => $subId, 'client_id' => $clientId,
         ]);
 
         $response->assertStatus(200)

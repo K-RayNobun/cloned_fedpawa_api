@@ -297,7 +297,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/{draftId}/approve', [SouscriptionNouveauFluxController::class, 'approveDraft']);
             Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail']);
             Route::post('/{draftId}/sign', [SouscriptionNouveauFluxController::class, 'signDraft']);
-            Route::post('/{draftId}/request-otp', [SouscriptionNouveauFluxController::class, 'requestSignatureOtp']);
+            // request-otp supprimé (mandat 2026-12-21) : la signature n'exige plus d'OTP
             Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink']);
             Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment']);
             Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail']);

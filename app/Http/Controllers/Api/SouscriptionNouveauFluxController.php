@@ -10,7 +10,6 @@ use App\Services\CampayService;
 use App\Services\FedpawaConfig;
 use App\Services\NotificationService;
 use App\Services\OpenSignService;
-use App\Services\OtpService;
 use App\Services\PdfService;
 use App\Services\PushService;
 use App\Services\SimulationService;
@@ -40,9 +39,6 @@ class SouscriptionNouveauFluxController extends Controller
     {
         return config('tarifs.periodes_mois', ['mensuel' => 1, 'semestriel' => 6, 'annuel' => 12]);
     }
-
-    /** TTL OTP signature : 24 heures (86400 secondes). */
-    private const OTP_SIGNATURE_TTL = 86400;
 
     public function __construct(
         private PdfService $pdfService,
@@ -401,78 +397,29 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
-    /** POST /api/v1/souscription-nouveau-flux/{draftId}/request-otp — Génère et envoie l'OTP de signature (24h) */
-    public function requestSignatureOtp(Request $request, int $draftId): JsonResponse
-    {
-        $draft = ContractDraft::find($draftId);
-        if (!$draft) {
-            return response()->json(['error' => 'Dossier introuvable.'], 404);
-        }
+    /** Supprimé (mandat 2026-12-21) : requestSignatureOtp — l'OTP de
+     * signature n'existe plus (aucun e-mail « code de signature », la
+     * signature se fait directement dans le tunnel, canevas intégré). */
 
-        // Fix statut « paid_awaiting_signature » : produit par l'événement
-        // simulé « paiement détecté » (45 s) — attendu par le polling front.
-        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
-            return response()->json(['error' => 'Le dossier doit avoir fait l\'objet d\'un paiement confirmé avant la demande d\'OTP.'], 400);
-        }
-
-        // Générer l'OTP avec scope 'signature' et TTL 24h (86400s)
-        $client = Client::find((int) $draft->client_id);
-        if (!$client) {
-            return response()->json(['error' => 'Client introuvable.'], 404);
-        }
-
-        $otp = OtpService::generate((int) $draft->client_id, 'signature', self::OTP_SIGNATURE_TTL);
-
-        $otpDelivered = false;
-        try {
-            $otpDelivered = $this->notifier->sendSignatureOtp($draft->signer_email, $otp);
-        } catch (\Throwable $mailEx) {
-            Log::warning('Échec envoi OTP signature: ' . $mailEx->getMessage());
-        }
-
-        // Événement simulé « réussite signature manuelle » (mandat recette) :
-        // si on est sûr à 100 % que tout est prêt et en place (paiement
-        // confirmé + client + e-mail valide + contrat générable + OTP
-        // effectivement délivré), l'événement de réussite est lancé 30 s
-        // après, puis le reste de la procédure (réception du service,
-        // déblocage Espace Client) est poursuivi automatiquement.
-        $simulationSignature = false;
-        if ($otpDelivered) {
-            $simulationSignature = $this->simulation->programmerReussiteSignature($draft->refresh(), $otpDelivered);
-        }
-
-        AuditLogger::log(
-            'CONTRACT_OTP_SIGNATURE_ENVoye',
-            (int) $draft->client_id,
-            'client',
-            json_encode([
-                'flow_token' => $draft->flow_token,
-                'email' => $draft->signer_email,
-                'ip' => $request->ip(),
-                'timestamp_utc' => now()->toIso8601String(),
-                'ttl_secondes' => self::OTP_SIGNATURE_TTL,
-            ])
-        );
-
-        return response()->json([
-            'status' => 'otp_sent',
-            'email' => $draft->signer_email,
-            'ttl_secondes' => self::OTP_SIGNATURE_TTL,
-            'message' => 'Code OTP envoyé par e-mail. Valable 24 heures.',
-            'simulation' => $simulationSignature ? [
-                'signature_reussie_apres_secondes' => SimulationService::DELAI_SIGNATURE_SECONDES,
-            ] : null,
-        ]);
-    }
-
-    /** POST /api/v1/souscription-nouveau-flux/{draftId}/sign — Étape 3 : signature OpenSign + OTP */
+    /** POST /api/v1/souscription-nouveau-flux/{draftId}/sign — Étape 3 : signature OpenSign (sans OTP)
+     *
+     * Mandat 2026-12-21 : la signature n'exige PLUS de code OTP envoyé par
+     * e-mail. L'authentification du signataire repose sur la session
+     * auth:sanctum + le canevas de signature (OpenSign) intégré au site.
+     * Le champ 'otp' reste accepté mais ignoré (tolérance des anciens
+     * clients) : plus aucun e-mail « code de signature » n'est envoyé.
+     */
     public function signDraft(Request $request, int $draftId): JsonResponse
     {
         $input = $request->validate([
-            'otp' => 'required|string|size:6',
+            'otp' => 'nullable|string|max:32', // ignoré : plus d'OTP (compat anciens clients)
             'signature_image' => 'nullable|string',
             'signature_metadata' => 'nullable|array',
         ]);
+        // Mandat 2026-12-21 : l'OTP de signature est ignoré (plus d'e-mail
+        // « code de signature »). La signature repose sur la session
+        // auth:sanctum + le canevas intégré + le scellement OpenSign.
+        unset($input['otp']);
 
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
@@ -485,10 +432,6 @@ class SouscriptionNouveauFluxController extends Controller
         // awaiting_signature n'existe plus dans le flux Preview → Paiement → Signature.
         if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
             return response()->json(['error' => 'La signature n\'est autorisée qu\' après confirmation du paiement.'], 403);
-        }
-
-        if (!OtpService::verify((int) $draft->client_id, $input['otp'], 'signature')) {
-            return response()->json(['error' => 'Code OTP invalide ou expiré.'], 400);
         }
 
         $finalPdf = $this->pdfService->generateContract(array_merge([
@@ -565,7 +508,7 @@ class SouscriptionNouveauFluxController extends Controller
             'hash_sha256' => $hashFinal,
             'hash_brouillon' => $draft->hash_brouillon,
             'ip_signature' => $request->ip(),
-            'otp_verifie' => true,
+            'signature_canvas' => true,
             'timestamp_signature_utc' => now()->toIso8601String(),
         ]);
         $currentHash = hash('sha256', ($previousHash ?? '') . $currentPayload);
@@ -574,7 +517,7 @@ class SouscriptionNouveauFluxController extends Controller
             'statut' => 'completed',
             'hash_sha256' => $hashFinal,
             'signed_pdf_path' => $signedPath,
-            'otp_verified_at' => now(),
+            'otp_verified_at' => now(), // horodatage de la validation de la signature (canvas)
         ]);
 
         AuditLogger::log(
@@ -589,8 +532,6 @@ class SouscriptionNouveauFluxController extends Controller
                 ]
             ))
         );
-
-        OtpService::clear((int) $draft->client_id, 'signature');
 
         return response()->json([
             'status' => 'signed',

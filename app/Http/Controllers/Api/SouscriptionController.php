@@ -175,23 +175,11 @@ class SouscriptionController extends Controller
                 'simule' => ($transactionId !== null && str_starts_with((string) $transactionId, 'SIM-')) ? 1 : 0,
             ]);
 
-            // 4. Générer l'OTP pour la signature.
-            // Sécurité (audit) : l'OTP ne part QUE par e-mail et n'est JAMAIS
-            // écrit en clair dans les logs. Il n'apparaît dans la réponse JSON
-            // QUE si le mode démo est explicitement activé (APP_DEBUG +
-            // FEDPAWA_DEMO_MODE=true, tests e2e uniquement).
-            $otp = OtpService::generate($sub['client_id']);
-            $clientEmail = (string) ($input['email'] ?? $user->email);
-            $otpDelivered = false;
-            try {
-                $otpDelivered = $this->notifier->sendSignatureOtp($clientEmail, $otp);
-            } catch (\Throwable $mailEx) {
-                report($mailEx);
-            }
-            if (! $otpDelivered) {
-                // Le code n'est JAMAIS écrit en clair dans les logs (interdit).
-                Log::info("[OTP-SIGN] transport e-mail non configuré — aucun code envoyé ni journalisé pour {$clientEmail}");
-            }
+            // 4. Signature — mandat 2026-12-21 : PLUS d'OTP de signature.
+            // La signature n'exige aucun code envoyé par e-mail (aucun
+            // e-mail « code de signature » n'est plus envoyé à la création
+            // de la souscription) ; l'ancien bloc de génération/envoi OTP
+            // a été supprimé avec le flux OTP de finalize().
 
             AuditLogger::log('SUBSCRIPTION_INIT', $sub['client_id'], 'client', 'Sub ID: '.$sub['subscription_id']);
 
@@ -202,9 +190,6 @@ class SouscriptionController extends Controller
                 'client_id' => $sub['client_id'],
                 'numero_dossier' => $sub['numero_dossier'] ?? null,
             ];
-            if (self::demoMode()) {
-                $payload['otp_demo'] = $otp;
-            }
             return response()->json($payload);
         } catch (\Throwable $e) {
             error_log('DEBUG_SOUSCRIPTION_ERREUR_FATALE: ' . get_class($e) . ' - ' . $e->getMessage() . ' - File: ' . $e->getFile() . ':' . $e->getLine());
@@ -245,10 +230,10 @@ class SouscriptionController extends Controller
                     'error' => 'Paiement non confirmé. Utilisez « Vérifier Mon Paiement » avant de signer.',
                 ], 402);
             }
-            // L'OTP est le facteur d'authentification de la signature
-            if (! OtpService::verify($clientId, (string) $input['otp'])) {
-                return response()->json(['error' => 'Signature invalide'], 400);
-            }
+            // Mandat 2026-12-21 : l'OTP de signature est ignoré (plus d'OTP
+            // pour signer — aucun e-mail « code de signature »). Le champ
+            // reste accepté pour compatibilité des anciens clients.
+            OtpService::clear($clientId);
 
             // Lane#1 : le contrat PDF + signature ne concernent QUE la domiciliation.
             $isDomiciliation = str_starts_with((string) $sub->pack, 'national-')

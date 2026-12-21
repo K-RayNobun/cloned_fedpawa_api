@@ -57,11 +57,10 @@ class AuditFixesTest extends TestCase
         $this->assertArrayNotHasKey('signature_otp', $json, 'OTP ne doit JAMAIS apparaître dans la réponse JSON');
         $this->assertArrayNotHasKey('otp', $json);
 
-        // Un OTP a bien été généré côté serveur (vérifiable via OtpService),
-        // il est simplement passé par le canal e-mail/log, pas par le JSON.
-        // OtpService stocke via Cache::store('file') — pas le store par défaut.
+        // Mandat 2026-12-21 : plus AUCUN OTP de signature (le canal e-mail
+        // « code de signature » disparaît) — rien ne doit être stocké.
         $hash = \Illuminate\Support\Facades\Cache::store('file')->get('otp_'.$clientId);
-        $this->assertNotNull($hash, 'OTP doit être généré et stocké (hash)');
+        $this->assertNull($hash, 'Aucun OTP de signature ne doit plus être généré');
     }
 
     public function test_souscription_renvoie_l_otp_uniquement_en_mode_demo_explicite(): void
@@ -83,10 +82,9 @@ class AuditFixesTest extends TestCase
         ]);
 
         $response->assertStatus(200);
-        // Clé renommée signature_otp -> otp_demo lors du durcissement audit.
-        $otp = (string) $response->json('otp_demo');
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $otp, 'Mode démo : OTP 6 chiffres exposé pour e2e');
-        $this->assertTrue(OtpService::verify($clientId, $otp));
+        // Mandat 2026-12-21 : l'OTP de signature est supprimé — même en mode
+        // démo, plus de code exposé (aucun e-mail « code de signature »).
+        $this->assertArrayNotHasKey('otp_demo', $response->json());
     }
 
     public function test_mode_demo_sans_app_debug_ne_renvoie_pas_l_otp(): void
