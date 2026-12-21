@@ -119,7 +119,13 @@ class PdfService
         $map = [
             '[DOMICILIE_RCCM]' => $get('rccm', $data['rccm'] ?? "en cours d'immatriculation"),
             '[DOMICILIE_NIU]' => $get('niu', $data['niu'] ?? "en cours d'attribution"),
-            '[DOMICILIE_SIEGE]' => $get('siegeSocial', $data['siegeSocial'] ?? $data['adresse'] ?? '………'),
+            // Siège social du Domicilié — mandat 2026-12-21 : le champ dédié
+            // « siège social » du formulaire a été SUPPRIMÉ (doublon de
+            // l'adresse). C'est la valeur du champ ADRESSE (obligatoire, étape
+            // Contact) qui alimente le siège social du contrat : ordre de
+            // résolution siegeSocial (ancien) > siege (abonnements) > adresse
+            // (champ actuel) > par défaut.
+            '[DOMICILIE_SIEGE]' => $get('siegeSocial', $get('siege', $get('adresse', '………'))),
             '[DOMICILIE_REPRESENTANT]' => $rep,
             '[DOMICILIE_QUALITE]' => $get('qualite', $data['fonction'] ?? 'Représentant légal'),
             '[DOMICILIE_ENTREPRISE]' => $entreprise,
