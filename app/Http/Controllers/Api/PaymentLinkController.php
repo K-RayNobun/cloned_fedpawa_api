@@ -136,7 +136,7 @@ class PaymentLinkController extends Controller
     /**
      * POST /api/v1/souscription/payment-link/consume — Consomme le jeton du
      * lien de paiement reçu par e-mail (sans auth, jeton à usage unique de
-     * 30 minutes). Contrat attendu par PaiementDynamiqueClient :
+     * 24 heures (TTL fixé à la génération du lien)). Contrat attendu par PaiementDynamiqueClient :
      * { status, draft_id, flow_token, montant, message }.
      * BUG-009 : cette route n'existait pas côté backend — la page de
      * paiement du lien e-mail renvoyait 404 sur le consume.

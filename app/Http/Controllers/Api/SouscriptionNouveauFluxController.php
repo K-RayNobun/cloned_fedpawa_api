@@ -281,9 +281,9 @@ class SouscriptionNouveauFluxController extends Controller
             'email' => 'required|email|max:255',
         ]);
 
-        // Générer token de paiement (utilisable plusieurs fois, valable 3h)
+        // Générer token de paiement (utilisable plusieurs fois, valable 24h)
         $paymentToken = bin2hex(random_bytes(24));
-        $expiresAt = now()->addHours(3);
+        $expiresAt = now()->addHours(24);
 
         $draft->update([
             'payment_email' => $validated['email'],
@@ -972,9 +972,9 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Le contrat doit être approuvé avant l\'envoi du lien de paiement.'], 400);
         }
 
-        // Générer un jeton de paiement (utilisable plusieurs fois, valable 3h)
+        // Générer un jeton de paiement (utilisable plusieurs fois, valable 24h)
         $paymentToken = bin2hex(random_bytes(24));
-        $expiresAt = now()->addHours(3);
+        $expiresAt = now()->addHours(24);
 
         $draft->update([
             'payment_token' => $paymentToken,
@@ -1001,7 +1001,7 @@ class SouscriptionNouveauFluxController extends Controller
             'status' => 'payment_link_genere',
             'payment_link' => $paymentLink,
             'montant' => $draft->prix,
-            'message' => 'Lien de paiement généré. Valable 3 heures.',
+            'message' => 'Lien de paiement généré. Valable 24 heures.',
         ]);
     }
 
