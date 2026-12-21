@@ -387,10 +387,16 @@ class PaiementVirementController extends Controller
             ->first();
 
         if (!$paiement) {
+            // 200 (et non 404) : l'absence de virement est un état NORMAL du
+            // dossier (le client n'a simplement pas encore choisi ce mode).
+            // L'ancien 404 polluait la console du navigateur à chaque visite
+            // de l'étape paiement (« Failed to load resource: 404 ») alors
+            // que le front gère ce cas par design.
             return response()->json([
                 'status' => 'aucun',
-                'message' => 'Aucun virement trouvé pour ce draft.',
-            ], 404);
+                'statut' => 'aucun',
+                'message' => 'Aucun virement initié pour ce dossier.',
+            ]);
         }
 
         return response()->json([

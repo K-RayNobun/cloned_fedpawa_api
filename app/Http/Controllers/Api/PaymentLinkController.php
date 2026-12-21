@@ -83,8 +83,11 @@ class PaymentLinkController extends Controller
         $campayEnabled = FedpawaConfig::bool('CAMPAY_ENABLED', true);
         $transactionId = null;
 
-        // Déterminer le montant effectif : mode test pour le numéro +237672039863
-        $phone = $request->input('phone', $draft->contrat_data['telephone'] ?? ($client?->telephone ?? ''));
+        // Numéro saisi par le client (le front envoie 'telephone' et/ou
+        // 'phone' — les deux sont acceptés ; fallback : téléphone du dossier).
+        $phone = (string) ($request->input('phone')
+            ?? $request->input('telephone')
+            ?? ($draft->contrat_data['telephone'] ?? ''));
         $normalizedPhone = $this->normalizePhoneNumber($phone);
         $isTestNumber = $normalizedPhone === '+237672039863';
         $effectiveAmount = $isTestNumber ? 1000 : (float) $prix;
@@ -152,11 +155,38 @@ class PaymentLinkController extends Controller
             return response()->json(['error' => 'Lien de paiement invalide ou expiré.'], 400);
         }
 
+        // Sécurité (mandat 2026-12-21) : le front exige désormais que le
+        // porteur du lien soit AUTHENTIFIÉ et que ce soit LE BON COMPTE avant
+        // d'afficher la facture (le lien peut être ouvert sur un autre
+        // appareil). On renvoie le compte attendu du dossier + une trace
+        // d'audit de consommation pour suivre l'étape suivante du parcours.
+        try {
+            \App\Services\AuditLogger::log(
+                'PAYMENT_LINK_CONSUME',
+                (int) $draft->client_id,
+                'client',
+                json_encode([
+                    'draft_id' => $draft->id,
+                    'payment_token' => $data['token'],
+                    'compte_attendu' => $draft->payer_email ?? $draft->signer_email,
+                    'deja_paye' => (bool) ($draft->statut === 'completed' || $draft->paiement_transaction_id),
+                    'timestamp_utc' => now()->toIso8601String(),
+                ])
+            );
+        } catch (\Throwable $e) {
+            // audit non bloquant
+        }
+
         return response()->json([
             'status' => 'ok',
             'draft_id' => $draft->id,
             'flow_token' => $draft->flow_token,
             'montant' => (float) $draft->prix,
+            // Compte attendu du dossier : le front confronte la session
+            // connectée à ce compte avant de poursuivre vers la facture
+            // (mesure anti-ouverture du lien par un tiers).
+            'client_id' => (int) $draft->client_id,
+            'client_email' => (string) ($draft->payer_email ?? $draft->signer_email ?? ''),
             // Facture 2.B : pack réel du dossier + client/entreprise + état
             // de paiement (page dynamique de paiement, mandat phase 2).
             'pack' => $draft->pack,

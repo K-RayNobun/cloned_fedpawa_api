@@ -234,9 +234,16 @@ class SouscriptionNouveauFluxController extends Controller
         }
 
         // NIVEAU 2: Sécuriser l'accès à l'étape signature
-        // On n'autorise la signature que si le statut est PAID ou EN_ATTENTE_VALIDATION_VIREMENT
-        if ($input['current_step'] === 'sign' && !in_array($draft->statut, ['paid', 'en_attente_validation_virement'])) {
-            return response()->json(['error' => 'L\'accès à la signature n\'est autorisé qu\' après un paiement confirmé ou en attente de validation virement.'], 403);
+        // On n'autorise la signature que si le paiement est confirmé. La
+        // liste couvre TOUS les statuts « payé » du flux réel ET simulé :
+        // 'paid' (webhook), 'paid_awaiting_signature' (simulation +45 s et
+        // validation virement), 'payment_completed', 'completed', et
+        // 'en_attente_validation_virement'. BUG remonté en production : la
+        // simulation passe le dossier en paid_awaiting_signature puis le
+        // front persiste step=sign -> 403 systématique (l'étape n'était
+        // jamais sauvegardée, reprise de session cassée + erreur console).
+        if ($input['current_step'] === 'sign' && !in_array($draft->statut, ['paid', 'paid_awaiting_signature', 'payment_completed', 'completed', 'en_attente_validation_virement'])) {
+            return response()->json(['error' => 'L\'accès à la signature n\'est autorisée qu\'après un paiement confirmé ou en attente de validation virement.'], 403);
         }
 
         $draft->update(['current_step' => $input['current_step']]);
