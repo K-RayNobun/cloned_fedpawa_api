@@ -19,6 +19,12 @@ use Illuminate\Support\Facades\Mail;
  * dispose d'un gabarit Blade sous resources/views/emails/. La méthode
  * sendEventEmail() rend le gabarit et l'envoie au client si son adresse
  * e-mail est vérifiée (gate CONTRAT-VERIF.md).
+ *
+ * 2026-12-21 — fin des envois « texte brut » : toutes les méthodes qui
+ * construisaient un corps HTML à la main (sendOtp, sendWelcomeEmail,
+ * sendVerificationEmail, sendRenewalReminder, sendContactNotification)
+ * passent désormais par les gabarits chartés du catalogue
+ * (emails.01-…, 02-…, 12-…, 14-…, otp-reinitialisation, contact-notification).
  */
 class NotificationService
 {
@@ -80,21 +86,26 @@ class NotificationService
             && ! str_contains($host, 'localhost');
     }
 
-    private function send(string $email, string $subject, string $htmlBody): bool
+    /**
+     * Envoi d'un e-mail depuis un GABARIT Blade du catalogue — même chemin
+     * que sendEventEmail mais sans exiger d'entité Client (certains envois
+     * ciblent une adresse libre : contact admin, adresse de paiement…).
+     * Remplace les anciens corps HTML écrits à la main (texte nu sans
+     * mise en page).
+     */
+    private function sendFromTemplate(string $email, string $evenement, string $sujet, string $vue, array $donnees = []): bool
     {
         if (! $this->isConfigured()) {
-            \Log::info("NotificationService: SMTP non configuré — e-mail non envoyé à {$email}");
+            \Log::info("NotificationService: SMTP non configuré — e-mail {$evenement} non envoyé à {$email}");
 
             return false;
         }
         try {
-            Mail::send([], [], function ($message) use ($email, $subject, $htmlBody) {
-                $message->to($email)->subject($subject)->html($htmlBody);
-            });
+            Mail::to($email)->send(new EventMail($evenement, $sujet, $vue, $donnees));
 
             return true;
         } catch (\Throwable $e) {
-            \Log::warning("Message could not be sent. Mailer Error: {$e->getMessage()}");
+            \Log::warning("NotificationService: échec envoi e-mail {$evenement} à {$email} : ".$e->getMessage());
 
             return false;
         }
@@ -105,7 +116,23 @@ class NotificationService
         // Push PWA : ancrage cron legacy — événement in-app type abonnement.
         // Best-effort : e-mail sans client connu ne crée rien.
         $client = DB::table('clients')->where('email', $email)->first();
+        $pack = null;
+        $montant = null;
+        $dateRenouvellement = null;
         if ($client) {
+            $abonnement = DB::table('abonnements')
+                ->where('client_id', $client->id)
+                ->orderByDesc('date_debut')
+                ->first();
+            if ($abonnement) {
+                $pack = $abonnement->pack;
+                $montant = $abonnement->prix !== null
+                    ? number_format((float) $abonnement->prix, 0, ',', ' ').' FCFA'
+                    : null;
+                $dateRenouvellement = $abonnement->date_fin
+                    ? \Carbon\Carbon::parse($abonnement->date_fin)->format('d/m/Y')
+                    : null;
+            }
             $this->push->sendToClient(
                 (int) $client->id,
                 'abonnement',
@@ -115,48 +142,63 @@ class NotificationService
             );
         }
 
-        return $this->send(
+        return $this->sendFromTemplate(
             $email,
-            'Rappel: Votre abonnement',
-            'Bonjour <strong>'.htmlspecialchars($clientName).'</strong>,<br>Votre abonnement expire bientôt.'
+            'abonnement_renouvellement',
+            'Rappel : votre abonnement arrive à échéance — FEDPAWA',
+            'emails.14-abonnement-renouvellement',
+            [
+                'client_nom' => $clientName,
+                'pack' => $pack ?? 'votre abonnement',
+                'montant' => $montant,
+                'devise' => 'FCFA',
+                'date_renouvellement' => $dateRenouvellement ?? now()->addDays(7)->format('d/m/Y'),
+                'lien_action' => config('app.url', 'https://www.fedpawa.com').'/espace-client?tab=abonnements',
+            ]
         );
     }
 
     public function sendWelcomeEmail(string $email, string $clientName): bool
     {
-        return $this->send(
+        return $this->sendFromTemplate(
             $email,
+            'inscription_bienvenue',
             'Bienvenue chez FEDPAWA',
-            'Bonjour <strong>'.htmlspecialchars($clientName).'</strong>,<br>Bienvenue chez FEDPAWA Corporate Solutions. Votre souscription est en cours de finalisation.'
+            'emails.02-inscription-bienvenue',
+            [
+                'client_nom' => $clientName,
+                'client_email' => $email,
+                'lien_espace_client' => config('app.url', 'https://www.fedpawa.com').'/espace-client',
+            ]
         );
     }
 
     /**
      * E-mail de vérification d'adresse (CONTRAT-VERIF.md).
      *
-     * Envoi via le mailer PAR DÉFAUT (Mail::send) et non via send()/isConfigured()
-     * : ainsi le même code fonctionne avec MAIL_MAILER=log (test : l'e-mail complet,
-     * lien compris, atterrit dans storage/logs/laravel.log) et avec MAIL_MAILER=smtp
-     * (prod : Brevo, activé par l'orchestrateur SANS changement de code).
+     * Envoi via le mailer PAR DÉFAUT (Mail::send) et non via
+     * sendFromTemplate()/isConfigured() : ainsi le même code fonctionne avec
+     * MAIL_MAILER=log (test : l'e-mail complet, lien compris, atterrit dans
+     * storage/logs/laravel.log) et avec MAIL_MAILER=smtp (prod : Brevo,
+     * activé par l'orchestrateur SANS changement de code).
+     * Gabarit charté 01-verification-email (fini le corps HTML à la main).
      *
      * @param  string  $url  URL complète du contrat : https://www.fedpawa.com/verification-email?token=<token>
      */
     public function sendVerificationEmail(Client $client, string $url): bool
     {
-        $subject = 'Vérifiez votre adresse e-mail — FEDPAWA';
-        $lien = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
-        $htmlBody = 'Bonjour <strong>'.htmlspecialchars((string) $client->nom, ENT_QUOTES, 'UTF-8').'</strong>,<br><br>'
-            .'Merci de confirmer votre adresse e-mail en cliquant sur le lien suivant '
-            .'(valable '.Client::VERIFICATION_TTL_HEURES.' heures) :<br><br>'
-            .'<a href="'.$lien.'">'.$lien.'</a><br><br>'
-            ."Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br>".$lien.'<br><br>'
-            ."Si vous n'êtes pas à l'origine de cette inscription, ignorez cet e-mail.<br><br>"
-            .'FEDPAWA Corporate Solutions';
-
         try {
-            Mail::send([], [], function ($message) use ($client, $subject, $htmlBody) {
-                $message->to($client->email)->subject($subject)->html($htmlBody);
-            });
+            Mail::to($client->email)->send(new EventMail(
+                'verification_email',
+                'Vérifiez votre adresse e-mail — FEDPAWA',
+                'emails.01-verification-email',
+                [
+                    'client_nom' => (string) $client->nom,
+                    'client_email' => $client->email,
+                    'duree_validite' => Client::VERIFICATION_TTL_HEURES.' heures',
+                    'lien_verification' => $url,
+                ]
+            ));
 
             return true;
         } catch (\Throwable $e) {
@@ -168,35 +210,39 @@ class NotificationService
 
     public function sendOtp(string $email, string $code): bool
     {
-        return $this->send(
+        return $this->sendFromTemplate(
             $email,
+            'otp_reinitialisation',
             'Votre code de réinitialisation FEDPAWA',
-            'Votre code de réinitialisation est : <strong>'.htmlspecialchars($code)."</strong><br>Il expire dans 15 minutes. Si n'êtes pas à l'origine de cette demande, ignorez cet e-mail."
-        );
-    }
-
-    public function sendSignatureOtp(string $email, string $code): bool
-    {
-        return $this->send(
-            $email,
-            'Votre code de signature FEDPAWA',
-            'Votre code de signature de contrat est : <strong>'.htmlspecialchars($code)."</strong><br>Il expire dans 24 heures. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail."
+            'emails.otp-reinitialisation',
+            [
+                'code' => $code,
+                'validite' => '15 minutes',
+            ]
         );
     }
 
     /**
      * Parité src/Service/NotificationService.php::sendContactNotification :
      * mail admin « Nouveau message de contact — <sujet> » avec nom, e-mail,
-     * téléphone et corps du message (échappés + nl2br).
+     * téléphone et corps du message, rendu via le gabarit charté
+     * emails.contact-notification (fini le corps texte brut).
      */
     public function sendContactNotification(string $dest, string $sujet, string $nom, string $email, string $telephone, string $message): bool
     {
-        return $this->send(
+        return $this->sendFromTemplate(
             $dest,
+            'contact_notification',
             'Nouveau message de contact — '.$sujet,
-            'Nom : '.htmlspecialchars($nom).'<br>E-mail : '.htmlspecialchars($email).
-            '<br>Téléphone : '.htmlspecialchars($telephone).
-            '<br><br>'.nl2br(htmlspecialchars($message))
+            'emails.contact-notification',
+            [
+                'sujet' => $sujet,
+                'nom' => $nom,
+                'email' => $email,
+                'telephone' => $telephone,
+                'message' => $message,
+                'date_reception' => now()->format('d/m/Y à H:i'),
+            ]
         );
     }
 
