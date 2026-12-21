@@ -15,10 +15,10 @@ return [
     |------------------------------------------------------------------
     */
     'packs' => [
-        // --- Domiciliation — gamme nationale ---
-        'national-essential' => 20000,
-        'national-business' => 35000,
-        'national-premium' => 50000,
+        // --- Domiciliation — gamme nationale (grille officielle 2026-12) ---
+        'national-essential' => 25000,
+        'national-business' => 45000,
+        'national-premium' => 75000,
         // --- Domiciliation — gamme internationale ---
         'international-essential' => 50000,
         'international-business' => 110000,
