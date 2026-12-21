@@ -39,7 +39,7 @@ class FaqController extends Controller
             [
                 'theme' => 'Création d\'entreprise',
                 'q' => 'Peut-on créer son entreprise sans venir au Cameroun ?',
-                'a' => 'Oui : signature électronique des mandats et des statuts, dossier instruit à distance, suivi dans l\'espace client.',
+                'a' => 'Oui : mandats et actes préparés puis validés par nos équipes, dossier instruit à distance, suivi dans l\'espace client.',
             ],
             [
                 'theme' => 'OAPI',
