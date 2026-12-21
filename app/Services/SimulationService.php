@@ -5,8 +5,6 @@ namespace App\Services;
 use App\Jobs\SimulationEventJob;
 use App\Models\ContractDraft;
 use App\Models\Client;
-use App\Services\FactureService;
-use App\Services\OtpService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -324,61 +322,17 @@ class SimulationService
             ))
         );
 
-        // 3. Reste de la procédure : RÉCEPTION DU SERVICE.
-        //    a. Abonnement ACTIF (source de vérité du déblocage Espace Client).
-        $periode = (string) ($draft->contrat_data['periodicite'] ?? 'mensuel');
-        $abonnementId = (int) DB::table('abonnements')->insertGetId([
-            'client_id' => (int) $draft->client_id,
-            'pack' => htmlspecialchars((string) $draft->pack),
-            'prix' => (float) $draft->prix,
-            'periode' => htmlspecialchars($periode),
-            'numero_dossier' => 'DOS-'.date('Ymd').'-'.strtoupper(bin2hex(random_bytes(3))),
-            'date_debut' => now()->format('Y-m-d H:i:s'),
-            'statut' => 'actif',
-            'details' => $draft->contrat_data ? json_encode($draft->contrat_data, JSON_UNESCAPED_UNICODE) : null,
-        ]);
-
-        //    b. Contrat visible dans l'onglet « Contrats ».
-        DB::table('contrats')->insert([
-            'client_id' => (int) $draft->client_id,
-            'type' => 'domiciliation',
-            'fichier' => $signedPath,
-            'date_signature' => now()->format('Y-m-d H:i:s'),
-        ]);
-
-        //    c. Facture du paiement (onglet « Factures »).
+        // 3. Reste de la procédure : RÉCEPTION DU SERVICE (déléguée au
+        //    service partagé — même chemin que la signature réelle :
+        //    abonnement ACTIF + contrat + facture + e-mail avec le contrat
+        //    signé joint + notifications push).
         try {
-            FactureService::createForPayment(
-                (int) $draft->client_id,
-                (float) $draft->prix,
-                (string) ($draft->paiement_transaction_id ?? 'SIM-'.$draft->id)
-            );
+            app(SouscriptionReceptionService::class)->finaliserReception($draft, $finalPdf, true);
         } catch (\Throwable $e) {
-            Log::warning('Simulation : facture non créée (non fatal) : '.$e->getMessage());
+            Log::warning('Simulation : réception du service non fatale : '.$e->getMessage());
         }
 
-        // 4. Notifications (client + interne) — parité webhook Campay.
-        try {
-            app(PushService::class)->notifyEvent(
-                (int) $draft->client_id,
-                'contrat_completed',
-                'Souscription finalisée',
-                'Votre contrat est signé et votre paiement est confirmé. Votre service est activé.',
-                '/espace-client?tab=contrats'
-            );
-            app(PushService::class)->notifyEvent(
-                0,
-                'nouveau_contrat_signe',
-                'Nouveau contrat signé — '.$draft->pack,
-                'Un client a signé et payé un contrat de domiciliation (événement simulé de recette). Dossier #'.$draft->id,
-                '/admin/contrats'
-            );
-        } catch (\Throwable $e) {
-            Log::warning('Simulation push completion non fatal : '.$e->getMessage());
-        }
-
-        // 5. OTP de signature nettoyé (il n'est plus requis).
-        OtpService::clear((int) $draft->client_id, 'signature');
+        $abonnementId = null;
 
         Log::info('SIMULATION_SIGNATURE_REUSSIE_30S', [
             'draft_id' => $draft->id,

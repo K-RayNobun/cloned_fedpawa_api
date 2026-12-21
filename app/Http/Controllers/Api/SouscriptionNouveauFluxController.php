@@ -13,8 +13,7 @@ use App\Services\OpenSignService;
 use App\Services\PdfService;
 use App\Services\PushService;
 use App\Services\SimulationService;
-use Dompdf\Dompdf;
-use Dompdf\Options;
+use App\Services\SouscriptionReceptionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +46,7 @@ class SouscriptionNouveauFluxController extends Controller
         private NotificationService $notifier,
         private PushService $push,
         private SimulationService $simulation,
+        private SouscriptionReceptionService $reception,
     ) {}
 
     /** POST /api/v1/souscription-nouveau-flux/draft — Étape 1 : création du dossier DRAFT */
@@ -533,6 +533,17 @@ class SouscriptionNouveauFluxController extends Controller
             ))
         );
 
+        // Réception du service (mandat 2026-12-21) : abonnement ACTIF +
+        // contrat visible dans l'Espace Client + facture émise + e-mail avec
+        // le contrat signé en pièce jointe + notifications. Auparavant, seule
+        // la simulation de recette faisait tout cela : une signature réelle
+        // laissait le client sans rien (défaut remonté par l'utilisateur).
+        try {
+            $this->reception->finaliserReception($draft->refresh(), (string) $signedPdf, false);
+        } catch (\Throwable $e) {
+            Log::warning('Réception du service après signature non fatale : '.$e->getMessage());
+        }
+
         return response()->json([
             'status' => 'signed',
             'statut' => 'completed',
@@ -657,16 +668,28 @@ class SouscriptionNouveauFluxController extends Controller
                 ])
             );
 
-            $this->sendProofEmail($draft);
-            $this->notifyFedpawaInternal($draft);
-
-            $this->push->notifyEvent(
-                (int) $draft->client_id,
-                'contrat_completed',
-                'Souscription finalisée',
-                'Votre contrat est signé et votre paiement est confirmé. Votre service est activé.',
-                '/espace-client?tab=contrats'
-            );
+            // NOTE (mandat 2026-12-21) : dans le flux nominal Paiement →
+            // Signature, le paiement est confirmé AVANT la signature. L'e-mail
+            // « contrat signé » + la réception du service sont désormais gérés
+            // après la SIGNATURE (SouscriptionReceptionService), pas ici.
+            try {
+                $this->push->notifyEvent(
+                    (int) $draft->client_id,
+                    'paiement_confirme',
+                    'Paiement confirmé',
+                    'Votre paiement est confirmé. Poursuivez vers la signature de votre contrat.',
+                    '/souscription/signature-paiement'
+                );
+                $this->push->notifyEvent(
+                    0,
+                    'nouveau_paiement_recu',
+                    'Paiement reçu — dossier #'.$draft->id,
+                    'Un paiement de '.number_format((float) $draft->prix, 0, ',', ' ').' FCFA a été confirmé pour le dossier #'.$draft->id.' (pack '.$draft->pack.').',
+                    '/admin/contrats'
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Push confirmation paiement non fatal : '.$e->getMessage());
+            }
 
             return response()->json([
                 'status' => 'completed',
@@ -752,57 +775,6 @@ class SouscriptionNouveauFluxController extends Controller
         ]);
     }
 
-    /** Envoi de l'email avec le PDF signé + fiche récapitulative de preuve (Étape 5) */
-    private function sendProofEmail(ContractDraft $draft): void
-    {
-        $client = Client::find((int) $draft->client_id);
-        if (!$client) {
-            return;
-        }
-
-        $proofPdf = $this->generateProofPdf($draft, $client);
-
-        try {
-            $this->notifier->sendEventEmail(
-                $client,
-                'contrat_signe_paiement_confirme',
-                'Votre contrat signé et preuve de souscription — FEDPAWA',
-                'emails.14-contrat-signe-paiement',
-                [
-                    'client_nom' => $client->nom,
-                    'dossier_id' => $draft->id,
-                    'flow_token' => $draft->flow_token,
-                    'pack' => $draft->pack,
-                    'montant_contrat' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
-                    'montant_paye' => number_format($draft->prix, 0, ',', ' ') . ' FCFA',
-                    'transaction_id' => $draft->paiement_transaction_id,
-                    'ip_signature' => $draft->ip_address,
-                    'horodatage_signature' => $draft->otp_verified_at?->format('d/m/Y H:i:s') ?? '—',
-                    'hash_sha256' => $draft->hash_sha256,
-                    'lien_espace_client' => config('app.url', 'https://www.fedpawa.com') . '/espace-client?tab=contrats',
-                ]
-            );
-        } catch (\Throwable $e) {
-            Log::error('Échec envoi email de preuve: ' . $e->getMessage());
-        }
-    }
-
-    /** Notification interne FEDPAWA à la completion (Étape 5) */
-    private function notifyFedpawaInternal(ContractDraft $draft): void
-    {
-        try {
-            $this->push->notifyEvent(
-                0,
-                'nouveau_contrat_signe',
-                'Nouveau contrat signé — ' . $draft->pack,
-                'Un client a signé et payé un contrat de domiciliation. Dossier #' . $draft->id,
-                '/admin/contrats'
-            );
-        } catch (\Throwable $e) {
-            Log::warning('Échec notification interne FEDPAWA: ' . $e->getMessage());
-        }
-    }
-
     /** Recalcule le prix officiel côté serveur. */
     private function prixServeur(string $pack, ?string $periodicite = null): float
     {
@@ -823,33 +795,6 @@ class SouscriptionNouveauFluxController extends Controller
         }
         $expected = hash_hmac('sha256', json_encode($payload), $secret);
         return hash_equals($expected, $hmac);
-    }
-
-    /** Génère le PDF de la fiche récapitulative de preuve. */
-    private function generateProofPdf(ContractDraft $draft, Client $client): string
-    {
-        $html = '<h1>Fiche récapitulative de preuve — FEDPAWA</h1>';
-        $html .= '<p><strong>Client :</strong> ' . e($client->nom) . '</p>';
-        $html .= '<p><strong>E-mail vérifié :</strong> ' . e($draft->signer_email) . '</p>';
-        $html .= '<p><strong>Forfait souscrit :</strong> ' . e($draft->pack) . '</p>';
-        $html .= '<p><strong>Montant du contrat :</strong> ' . number_format($draft->prix, 0, ',', ' ') . ' FCFA</p>';
-        $html .= '<p><strong>Montant payé :</strong> ' . number_format($draft->prix, 0, ',', ' ') . ' FCFA</p>';
-        $html .= '<p><strong>Référence de transaction :</strong> ' . e($draft->paiement_transaction_id ?? '—') . '</p>';
-        $html .= '<p><strong>Adresse IP de signature :</strong> ' . e($draft->ip_address ?? '—') . '</p>';
-        $html .= '<p><strong>Horodatage de signature :</strong> ' . ($draft->otp_verified_at?->format('d/m/Y H:i:s') ?? '—') . '</p>';
-        $html .= '<p><strong>Hash SHA-256 du contrat :</strong> ' . e($draft->hash_sha256 ?? '—') . '</p>';
-        $html .= '<p><strong>Statut :</strong> ' . e($draft->statut) . '</p>';
-
-        $options = new Options;
-        $options->setDefaultFont('Helvetica');
-        $options->setIsPhpEnabled(false);
-        $options->setIsRemoteEnabled(false);
-        $dompdf = new Dompdf($options);
-        $dompdf->loadHtml($html);
-        $dompdf->setPaper('A4', 'portrait');
-        $dompdf->render();
-
-        return $dompdf->output();
     }
 
     /** POST /api/v1/souscription-nouveau-flux/{draftId}/email-link — Collecte de l'email dédié */
