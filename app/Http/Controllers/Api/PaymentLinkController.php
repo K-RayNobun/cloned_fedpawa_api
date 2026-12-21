@@ -157,6 +157,19 @@ class PaymentLinkController extends Controller
             'draft_id' => $draft->id,
             'flow_token' => $draft->flow_token,
             'montant' => (float) $draft->prix,
+            // Facture 2.B : pack réel du dossier + client/entreprise + état
+            // de paiement (page dynamique de paiement, mandat phase 2).
+            'pack' => $draft->pack,
+            'client_nom' => $draft->contrat_data['nomComplet']
+                ?? $draft->contrat_data['representant']
+                ?? $draft->contrat_data['nom']
+                ?? '',
+            'entreprise' => $draft->contrat_data['entreprise']
+                ?? $draft->contrat_data['denomination']
+                ?? '',
+            'deja_paye' => $draft->statut === 'completed'
+                || $draft->statut === 'paid_awaiting_signature'
+                || (bool) $draft->paiement_transaction_id,
             'message' => 'Facture chargée.',
         ]);
     }
