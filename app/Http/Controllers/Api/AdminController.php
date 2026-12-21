@@ -21,6 +21,8 @@ use App\Services\PushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use App\Models\Setting;
+use App\Services\AuditService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -448,6 +450,41 @@ class AdminController extends Controller
         return response()->json([
             'message' => $deleted > 0 ? 'Tentatives réinitialisées avec succès.' : 'Aucun verrou trouvé pour ce compte.',
             'cleared' => (bool) $deleted,
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+    // Mandat 2026-12 : Paramètres du site (dashboard admin, section
+    // « Paramètres »). Table settings clé/valeur, allow-list Setting::KEYS.
+    // ------------------------------------------------------------------
+
+    /** GET /api/v1/admin/settings — paramètres du site (clé => booléen). */
+    public function getSettings(): JsonResponse
+    {
+        return response()->json([
+            'email_verification_enabled' => Setting::emailVerificationEnabled(),
+        ]);
+    }
+
+    /** POST /api/v1/admin/settings — met à jour les paramètres autorisés. */
+    public function updateSettings(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email_verification_enabled' => ['required', 'boolean'],
+        ]);
+
+        Setting::put('email_verification_enabled', $data['email_verification_enabled'] ? '1' : '0');
+
+        AuditService::log(
+            'ADMIN_SETTINGS_UPDATE',
+            (int) $request->user()->id,
+            'setting',
+            'email_verification_enabled = '.($data['email_verification_enabled'] ? '1' : '0')
+        );
+
+        return response()->json([
+            'message' => 'Paramètres enregistrés.',
+            'email_verification_enabled' => Setting::emailVerificationEnabled(),
         ]);
     }
 

@@ -12,6 +12,7 @@ use App\Http\Requests\VerifyOtpRequest;
 use App\Models\Admin;
 use App\Models\Client;
 use App\Models\PasswordReset;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\InternalMailService;
@@ -107,15 +108,22 @@ class AuthController extends Controller
             // stocké), e-mail envoyé via le mailer par défaut (log en test, smtp
             // en prod), email_verification_sent_at = now(). Le token clair ne sort
             // QUE dans l'e-mail, jamais dans la réponse ni les logs applicatifs.
-            $token = $client->genererTokenVerification();
-            $url = 'https://www.fedpawa.com/verification-email?token='.$token;
-            try {
-                app(NotificationService::class)->sendVerificationEmail($client, $url);
-            } catch (\Throwable $mailEx) {
-                Log::warning('E-mail de vérification non envoyé pour '.$client->email.': '.$mailEx->getMessage());
+            // Mandat 2026-12 : vérification e-mail désactivable en site entier
+            // depuis le dashboard admin — pour les clients pressés, aucun e-mail
+            // n'est envoyé et le compte est considéré vérifié tant que le
+            // service est désactivé (le flag base email_verified_at reste inchangé).
+            if (Setting::emailVerificationEnabled()) {
+                $token = $client->genererTokenVerification();
+                $url = 'https://www.fedpawa.com/verification-email?token='.$token;
+                try {
+                    app(NotificationService::class)->sendVerificationEmail($client, $url);
+                } catch (\Throwable $mailEx) {
+                    Log::warning('E-mail de vérification non envoyé pour '.$client->email.': '.$mailEx->getMessage());
+                }
+                return response()->json(['message' => 'Compte créé avec succès', 'email_verified' => false], 201);
             }
 
-            return response()->json(['message' => 'Compte créé avec succès', 'email_verified' => false], 201);
+            return response()->json(['message' => 'Compte créé avec succès', 'email_verified' => true], 201);
         } catch (\Throwable $e) {
             report($e);
             Log::error('Register error: '.$e->getMessage());
@@ -262,7 +270,7 @@ class AuthController extends Controller
                 'message' => 'Connexion réussie',
                 'token' => $token,
                 'role' => $role,
-                'email_verified' => $client->estVerifie(),
+                'email_verified' => $client->estVerifie() || ! Setting::emailVerificationEnabled(),
             ]);
         } catch (\Throwable $e) {
             report($e);
@@ -343,7 +351,10 @@ class AuthController extends Controller
             // le téléphone saisi à l'inscription est renvoyé (modifiable côté client).
             'telephone' => $isAdmin ? '' : (string) ($client->telephone ?? ''),
             'kyc_status' => $kycStatus,
-            'email_verified' => $client ? $client->estVerifie() : false,
+            'email_verified' => $client ? ($client->estVerifie() || ! Setting::emailVerificationEnabled()) : false,
+            // Mandat 2026-12 : le front adapte son gating (bannière/modal) au
+            // paramètre global piloté depuis le dashboard admin.
+            'email_verification_enabled' => Setting::emailVerificationEnabled(),
         ], 200);
     }
 

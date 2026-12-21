@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Models\Setting;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,6 +21,13 @@ class EnsureEmailVerified
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // Mandat 2026-12 : la vérification e-mail peut être désactivée en
+        // site entier depuis le dashboard admin (section Paramètres) — pour
+        // les clients pressés, l'expérience rapide. Aucun gating n'est appliqué.
+        if (! Setting::emailVerificationEnabled()) {
+            return $next($request);
+        }
+
         $user = $request->user();
         if (! $user) {
             return $next($request); // auth:sanctum gère le 401 avant nous

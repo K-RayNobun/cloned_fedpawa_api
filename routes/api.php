@@ -184,6 +184,11 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/throttle/reset', [AdminController::class, 'resetThrottle']);
             // Détails complets d'un client (toutes ses activités)
             Route::get('/admin/clients/{id}/details', [AdminController::class, 'clientDetails'])->whereNumber('id');
+
+            // Mandat 2026-12 : Paramètres du site (section « Paramètres » du
+            // dashboard admin) — dont le toggle global de vérification e-mail.
+            Route::get('/admin/settings', [AdminController::class, 'getSettings']);
+            Route::post('/admin/settings', [AdminController::class, 'updateSettings']);
         });
     });
 

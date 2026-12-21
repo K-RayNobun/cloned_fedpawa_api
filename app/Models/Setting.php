@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
+
+/**
+ * Mandat 2026-12 : paramètre de site clé/valeur éditable depuis le
+ * dashboard admin (section « Paramètres »). Lecture mise en cache 60 s,
+ * invalidée à l'écriture — pas de hit SQL par requête.
+ */
+class Setting extends Model
+{
+    public const CREATED_AT = null;
+    public const UPDATED_AT = 'updated_at';
+
+    protected $fillable = ['key', 'value'];
+
+    /** Clés pilotées par le dashboard admin (allow-list). */
+    public const KEYS = ['email_verification_enabled'];
+
+    /** Lecture (cache 60 s, dégradation gracieuse si table absente). */
+    public static function get(string $key, ?string $default = null): ?string
+    {
+        try {
+            $value = Cache::remember("setting:$key", 60, static function () use ($key) {
+                return self::query()->where('key', $key)->value('value');
+            });
+        } catch (\Throwable $e) {
+            return $default;
+        }
+
+        return $value === null ? $default : (string) $value;
+    }
+
+    /** Écriture + invalidation du cache. */
+    public static function put(string $key, string $value): void
+    {
+        self::updateOrCreate(['key' => $key], ['value' => $value]);
+        Cache::forget("setting:$key");
+    }
+
+    /**
+     * Vérification e-mail activée sur tout le site ? (true par défaut —
+     * comportement historique). Désactivée : aucun gating, aucun e-mail
+     * de vérification, /me renvoie email_verified=true pour tous.
+     */
+    public static function emailVerificationEnabled(): bool
+    {
+        return self::get('email_verification_enabled', '1') !== '0';
+    }
+}
