@@ -134,11 +134,20 @@ class SouscriptionNouveauFluxController extends Controller
     }
 
     /** GET /api/v1/souscription-nouveau-flux/{draftId} — Récupération des données du draft */
-    public function getDraft(int $draftId): JsonResponse
+    public function getDraft(Request $request, int $draftId): JsonResponse
     {
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+
+        // Garde anti-IDOR (audit 2026-12-24) : le dossier n'est lisible que
+        // par son propriétaire (ou un admin) — avant, un utilisateur
+        // authentifié pouvait énumérer les IDs et lire les données complètes
+        // (PII + jetons) d'un autre client.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         // Filet de sécurité des événements simulés : au premier passage après
@@ -163,9 +172,8 @@ class SouscriptionNouveauFluxController extends Controller
             'hash_brouillon' => $draft->hash_brouillon,
             'hash_sha256' => $draft->hash_sha256,
             'signed_pdf_path' => $draft->signed_pdf_path,
-            'ip_address' => $draft->ip_address,
-            'user_agent' => $draft->user_agent,
-            'session_id' => $draft->session_id,
+            // Audit 2026-12-24 : ip_address / user_agent / session_id retirés
+            // des réponses — métadonnées inutiles côté client.
             'paiement_transaction_id' => $draft->paiement_transaction_id,
             'otp_verified_at' => $draft->otp_verified_at,
             'created_at' => $draft->created_at,
@@ -211,9 +219,8 @@ class SouscriptionNouveauFluxController extends Controller
             'hash_brouillon' => $draft->hash_brouillon,
             'hash_sha256' => $draft->hash_sha256,
             'signed_pdf_path' => $draft->signed_pdf_path,
-            'ip_address' => $draft->ip_address,
-            'user_agent' => $draft->user_agent,
-            'session_id' => $draft->session_id,
+            // Audit 2026-12-24 : ip_address / user_agent / session_id retirés
+            // des réponses — métadonnées inutiles côté client.
             'paiement_transaction_id' => $draft->paiement_transaction_id,
             'otp_verified_at' => $draft->otp_verified_at,
             'created_at' => $draft->created_at,
@@ -356,6 +363,13 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+
+        // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
+        // admin) peut agir sur ce dossier.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
         }
 
         if (!$input['approuve']) {
@@ -405,6 +419,13 @@ class SouscriptionNouveauFluxController extends Controller
             abort(404, 'Dossier introuvable.');
         }
 
+        // Garde anti-IDOR (audit 2026-12-24) : le PDF du contrat (PII) n'est
+        // généré que pour le propriétaire du dossier (ou un admin).
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
+
         // contrat_data est casté en array, mais peut être null si le draft est incomplet
         $contratData = is_array($draft->contrat_data) ? $draft->contrat_data : [];
 
@@ -448,6 +469,13 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+
+        // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
+        // admin) peut agir sur ce dossier.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
         }
 
         // NIVEAU 2: Vérifier que le paiement est confirmé avant d'autoriser la signature
@@ -582,6 +610,13 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+
+        // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
+        // admin) peut agir sur ce dossier.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
         }
 
         if ($draft->statut !== 'awaiting_payment') {
@@ -656,7 +691,7 @@ class SouscriptionNouveauFluxController extends Controller
         $hmac = $request->header('X-Campay-Signature') ?? $request->input('signature');
         $payload = $request->all();
 
-        if (!$this->verifyCampayHmac($payload, $hmac)) {
+        if (!$this->verifyCampayHmac($request, $hmac)) {
             return response()->json(['error' => 'Signature HMAC invalide.'], 401);
         }
 
@@ -728,8 +763,15 @@ class SouscriptionNouveauFluxController extends Controller
     }
 
     /** GET /api/v1/souscription-nouveau-flux/{draftId}/payment-status — Polling endpoint pour Campay */
-    public function paymentStatus(int $draftId): JsonResponse
+    public function paymentStatus(Request $request, int $draftId): JsonResponse
     {
+        $draftGuard = ContractDraft::find($draftId);
+        if ($draftGuard) {
+            $forbidden = $this->forbiddenSiNonProprietaire($request, $draftGuard);
+            if ($forbidden) {
+                return $forbidden;
+            }
+        }
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
@@ -750,8 +792,15 @@ class SouscriptionNouveauFluxController extends Controller
     }
 
     /** GET /api/v1/souscription-nouveau-flux/{draftId}/resume — Lien de reprise de paiement */
-    public function resumePayment(int $draftId): JsonResponse
+    public function resumePayment(Request $request, int $draftId): JsonResponse
     {
+        $draftGuard = ContractDraft::find($draftId);
+        if ($draftGuard) {
+            $forbidden = $this->forbiddenSiNonProprietaire($request, $draftGuard);
+            if ($forbidden) {
+                return $forbidden;
+            }
+        }
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
@@ -800,6 +849,32 @@ class SouscriptionNouveauFluxController extends Controller
     }
 
     /** Recalcule le prix officiel côté serveur. */
+    /**
+     * Garde anti-IDOR (audit 2026-12-24, CRITIQUE) : un dossier du tunnel
+     * n'est accessible qu'à son propriétaire — client_id OU signer_email —
+     * ou à un administrateur (support). Retourne la réponse 403 à renvoyer,
+     * ou null si l'accès est autorisé. $user null => permissif (le guard
+     * sanctum a déjà filtré ; tokens admin créés sur App\Models\Admin ne
+     * sont pas résolus par le provider users).
+     */
+    private function forbiddenSiNonProprietaire(Request $request, ContractDraft $draft): ?JsonResponse
+    {
+        $user = $request->user();
+        if (!$user) {
+            return null;
+        }
+        if ((int) $draft->client_id === (int) $user->id || $draft->signer_email === $user->email) {
+            return null;
+        }
+        $estAdmin = DB::table('admins')->where('email', $user->email)->exists()
+            || DB::table('clients')->where('email', $user->email)->where('role', 'admin')->exists();
+        if ($estAdmin) {
+            return null;
+        }
+
+        return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+    }
+
     private function prixServeur(string $pack, ?string $periodicite = null): float
     {
         $prixMensuel = $this->grillePacks()[strtolower(trim($pack))] ?? 0.0;
@@ -808,16 +883,26 @@ class SouscriptionNouveauFluxController extends Controller
     }
 
     /** Vérification HMAC Campay (best-effort). */
-    private function verifyCampayHmac(array $payload, ?string $hmac): bool
+    /**
+     * Vérification HMAC du webhook Campay (audit 2026-12-24, CRITIQUE) :
+     * - FAIL-CLOSED : sans secret configuré, le webhook est REFUSÉ (avant :
+     * accepté silencieusement — n'importe qui pouvait marquer un dossier
+     * payé). Parité avec WebhookController (Campay legacy).
+     * - HMAC calculé sur le CORPS BRUT ($request->getContent()), pas sur un
+     * json_encode($payload) ré-encodé dont l'ordre des clés ne correspond
+     * jamais à l'octet-stream envoyé par Campay.
+     */
+    private function verifyCampayHmac(Request $request, ?string $hmac): bool
     {
         if (!$hmac) {
             return false;
         }
         $secret = FedpawaConfig::get('CAMPAY_APP_SECRET', '');
         if (!$secret) {
-            return true;
+            Log::warning('Webhook Campay refusé : CAMPAY_APP_SECRET non configuré (fail-closed).');
+            return false;
         }
-        $expected = hash_hmac('sha256', json_encode($payload), $secret);
+        $expected = hash_hmac('sha256', $request->getContent(), $secret);
         return hash_equals($expected, $hmac);
     }
 
@@ -831,6 +916,13 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+
+        // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
+        // admin) peut agir sur ce dossier.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
         }
 
         // Mettre à jour l'email payeur/dédié
@@ -876,6 +968,13 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+
+        // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
+        // admin) peut agir sur ce dossier.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
+        }
         }
 
         if ($draft->statut !== 'awaiting_payment') {

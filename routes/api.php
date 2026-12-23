@@ -331,6 +331,8 @@ Route::prefix('v1')->group(function (): void {
         Route::middleware(CheckAdminRole::class)->group(function (): void {
             Route::get('/admin/paiements-virements/en-attente', [PaiementVirementController::class, 'listeEnAttente']);
             Route::get('/admin/paiements-virements/{id}/detail', [PaiementVirementController::class, 'detail']);
+            // Audit 2026-12-24 : preuve servie depuis le disque privé (admin only)
+            Route::get('/admin/paiements-virements/{id}/preuve', [PaiementVirementController::class, 'servePreuve']);
             Route::post('/admin/paiements-virements/{id}/valider', [PaiementVirementController::class, 'valider']);
             Route::post('/admin/paiements-virements/{id}/rejeter', [PaiementVirementController::class, 'rejeter']);
         });

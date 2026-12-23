@@ -551,9 +551,25 @@ class AuthController extends Controller
                 ->orderByDesc('id')
                 ->first();
 
-            if (! $reset || ! Hash::check((string) $data['otp'], $reset->token_hash)) {
+            if (! $reset) {
                 return response()->json(['error' => 'Code OTP invalide ou expiré'], 400);
             }
+
+            // Audit 2026-12-24 (anti brute-force) : OTP à 6 chiffres sur route
+            // publique — sans limite, 1 000 000 de combinaisons testables
+            // pendant le TTL de 15 min. 5 essais par demande de reset, puis
+            // la demande est invalidée (doit être relancée par e-mail).
+            $attemptKey = 'otp_attempts_'.$reset->id;
+            $attempts = (int) Cache::get($attemptKey, 0);
+            if ($attempts >= 5) {
+                return response()->json(['error' => 'Trop de tentatives. Demandez un nouveau code.'], 429);
+            }
+
+            if (! Hash::check((string) $data['otp'], $reset->token_hash)) {
+                Cache::put($attemptKey, $attempts + 1, now()->addMinutes(20));
+                return response()->json(['error' => 'Code OTP invalide ou expiré'], 400);
+            }
+            Cache::forget($attemptKey);
 
             return response()->json(['message' => 'OTP vérifié avec succès']);
         } catch (\Throwable $e) {

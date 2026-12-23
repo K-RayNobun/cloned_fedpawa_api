@@ -106,7 +106,10 @@ class SouscriptionController extends Controller
                 'Brevet' => 'oapi-brevet',
             ];
             $input['pack'] = (string) ($input['pack'] ?? ($typeActifToPack[$input['typeActif'] ?? ''] ?? 'oapi-standard'));
-            $input['periodicite'] = (string) ($input['periodicite'] ?? 'mensuel');
+            // Audit 2026-12-24 : normalisation AVANT calcul — le front peut
+            // envoyer « Mensuel »/« Annuel » (casse d'affichage) : sans
+            // strtolower, periodesMois()['Annuel'] ?? 1 => toujours x1.
+            $input['periodicite'] = strtolower(trim((string) ($input['periodicite'] ?? 'mensuel')));
 
             // Garde D6 (jamais de prix 0 silencieux) : un pack inconnu du catalogue
             // serveur est un 422 de validation explicite — sinon prixServeur() => 0.0
@@ -425,7 +428,13 @@ class SouscriptionController extends Controller
                 try {
                     // Recalcule du prix officiel côté serveur depuis le pack (source de vérité).
                     // Le prix stocké en base a pu être manipulé côté client à la création.
-                    $prixOfficiel = $this->prixServeur((string) $sub->pack, null);
+                    // Audit 2026-12-24 : la facture W-10 honore la PÉRIODE de
+                    // l'abonnement (semestriel/annuel payés) — avant : null
+                    // => prix mensuel pour un abonnement annuel.
+                    $prixOfficiel = $this->prixServeur(
+                        (string) $sub->pack,
+                        strtolower(trim((string) ($sub->periode ?? 'mensuel')))
+                    );
                     FactureService::createForPayment($clientId, $prixOfficiel, $transactionId);
                 } catch (\Exception $fe) {
                     report($fe);

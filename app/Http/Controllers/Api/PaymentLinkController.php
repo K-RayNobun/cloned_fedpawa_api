@@ -89,8 +89,11 @@ class PaymentLinkController extends Controller
             ?? $request->input('telephone')
             ?? ($draft->contrat_data['telephone'] ?? ''));
         $normalizedPhone = $this->normalizePhoneNumber($phone);
-        $isTestNumber = $normalizedPhone === '+237672039863';
-        $effectiveAmount = $isTestNumber ? 1000 : (float) $prix;
+        // Audit 2026-12-24 (CRITIQUE) : le montant prélevé est TOUJOURS le
+        // prix du dossier (source de vérité serveur) — l'ancien numéro de
+        // test hardcoded réduisait le prélèvement à 1 000 FCFA quel que soit
+        // le pack, sur une route publique.
+        $effectiveAmount = (float) $prix;
 
         if ($campayEnabled && $effectiveAmount > 0) {
             try {

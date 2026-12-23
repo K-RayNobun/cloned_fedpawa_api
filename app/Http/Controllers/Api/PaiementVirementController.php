@@ -22,6 +22,27 @@ class PaiementVirementController extends Controller
     {
         $user = $request->user();
 
+        // Audit 2026-12-24 (IDOR) : le virement n'est initié que par le
+        // propriétaire du dossier (ou un admin).
+        $draft = ContractDraft::find($draftId);
+        if (!$draft) {
+            return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
+        if ((int) $draft->client_id !== (int) $user->id
+            && $draft->signer_email !== $user->email
+            && ! DB::table('admins')->where('email', $user->email)->exists()) {
+            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        }
+
+        // Audit 2026-12-24 : le MONTANT fait autorité côté serveur (prix du
+        // dossier) — la valeur cliente est ignorée (validation indicative).
+        $request->validate([
+            'montant' => ['nullable', 'numeric', 'min:0'],
+            'devise' => ['nullable', 'string', 'size:3'],
+        ]);
+        $montant = $draft->prix;
+        $devise = 'XAF';
+
         $infos = DB::table('infos_bancaires')
             ->where('est_active', true)
             ->orderByDesc('id')
@@ -32,11 +53,6 @@ class PaiementVirementController extends Controller
                 'error' => 'Aucune information bancaire configurée.',
             ], 500);
         }
-
-        // Récupérer le montant depuis le draft ou le payload
-        $input = $request->all();
-        $montant = $input['montant'] ?? null;
-        $devise = $input['devise'] ?? 'XAF';
 
         // Créer l'enregistrement de paiement virement en attente
         $paiementId = DB::table('paiements_virements')->insertGetId([
@@ -77,7 +93,10 @@ class PaiementVirementController extends Controller
         $user = $request->user();
 
         $request->validate([
-            'preuve' => ['required', 'file', 'max:10240'], // 10 Mo max
+            // Audit 2026-12-24 : whitelist de types (avant : n'importe quel
+            // fichier, y compris exécutable) et disque PRIVÉ (avant :
+            // 'public' => la preuve contenait RIB/relevés servis sans auth).
+            'preuve' => ['required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png'],
             'titulaire_compte' => ['required', 'string', 'max:255'],
             'banque_origine' => ['required', 'string', 'max:255'],
             'derniers_chiffres_compte' => ['required', 'string', 'max:50'],
@@ -102,8 +121,8 @@ class PaiementVirementController extends Controller
         $fichier = $request->file('preuve');
         $nomOriginal = $fichier->getClientOriginalName();
         $nomStockage = 'pv_' . uniqid() . '_' . preg_replace('/[^a-zA-Z0-9._-]/', '_', $nomOriginal);
-        $chemin = $fichier->storeAs('paiements-virements', $nomStockage, 'public');
-        $url = Storage::url($chemin);
+        $chemin = $fichier->storeAs('paiements-virements', $nomStockage, 'local'); // disque privé
+        $url = $chemin; // chemin relatif privé — servi via l'endpoint admin authentifié
 
         // Mettre à jour l'enregistrement
         DB::table('paiements_virements')
@@ -408,6 +427,36 @@ class PaiementVirementController extends Controller
             'devise' => $paiement->devise ?? null,
             'reference_transaction' => $paiement->reference_transaction ?? null,
             'preuve_path' => $paiement->preuve_path ?? null,
+        ]);
+    }
+
+    /** GET /api/v1/admin/paiements-virements/{id}/preuve
+     * Audit 2026-12-24 : sert la preuve depuis le disque PRIVÉ, réservé aux
+     * administrateurs (avant : disque public => RIB/relevés accessibles par
+     * URL devinable).
+     */
+    public function servePreuve(Request $request, int $id)
+    {
+        $user = $request->user();
+        $isAdmin = DB::table('admins')->where('email', $user->email)->exists()
+            || DB::table('clients')->where('email', $user->email)->where('role', 'admin')->exists();
+        if (!$isAdmin) {
+            return response()->json(['error' => 'Accès administrateur requis.'], 403);
+        }
+
+        $paiement = DB::table('paiements_virements')->where('id', $id)->first();
+        if (!$paiement || !$paiement->preuve_path) {
+            return response()->json(['error' => 'Preuve introuvable.'], 404);
+        }
+
+        $path = 'paiements-virements/' . basename($paiement->preuve_path);
+        if (!Storage::disk('local')->exists($path)) {
+            return response()->json(['error' => 'Fichier introuvable.'], 404);
+        }
+
+        return response()->file(Storage::disk('local')->path($path), [
+            'Content-Type' => Storage::disk('local')->mimeType($path),
+            'Content-Disposition' => 'inline; filename="' . basename($path) . '"',
         ]);
     }
 }
