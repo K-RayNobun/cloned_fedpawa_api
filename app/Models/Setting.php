@@ -18,7 +18,7 @@ class Setting extends Model
     protected $fillable = ['key', 'value'];
 
     /** Clés pilotées par le dashboard admin (allow-list). */
-    public const KEYS = ['email_verification_enabled'];
+    public const KEYS = ['email_verification_enabled', 'payment_link_email_enabled'];
 
     /** Lecture (cache 60 s, dégradation gracieuse si table absente). */
     public static function get(string $key, ?string $default = null): ?string
@@ -42,12 +42,26 @@ class Setting extends Model
     }
 
     /**
-     * Vérification e-mail activée sur tout le site ? (true par défaut —
-     * comportement historique). Désactivée : aucun gating, aucun e-mail
+     * Vérification e-mail activée sur tout le site ? (DÉFAUT : désactivée
+     * — mandat 2026-12-24 : expérience directe pour des utilisateurs
+     * sérieux et pressés ; l'admin l'active à la demande pour remettre
+     * les barrières de sécurité.) Désactivée : aucun gating, aucun e-mail
      * de vérification, /me renvoie email_verified=true pour tous.
      */
     public static function emailVerificationEnabled(): bool
     {
-        return self::get('email_verification_enabled', '1') !== '0';
+        return self::get('email_verification_enabled', '0') === '1';
+    }
+
+    /**
+     * Envoi du lien de paiement par e-mail activé ? (DÉFAUT : désactivé —
+     * mandat 2026-12-24.) Désactivé : après le formulaire, le client voit
+     * DIRECTEMENT la facture + le formulaire de paiement sur la page de la
+     * phase 2 (même URL, pas de lien e-mail à usage unique). Activé :
+     * parcours historique — lien e-mail -> page dynamique /paiement/[token].
+     */
+    public static function paymentLinkEmailEnabled(): bool
+    {
+        return self::get('payment_link_email_enabled', '0') === '1';
     }
 }

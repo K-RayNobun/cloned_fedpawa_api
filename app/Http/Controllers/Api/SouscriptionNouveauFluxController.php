@@ -276,6 +276,17 @@ class SouscriptionNouveauFluxController extends Controller
     /** POST /api/v1/souscription/{draftId}/payment-email — Envoi du lien de paiement par e-mail */
     public function sendPaymentEmail(Request $request, int $draftId): JsonResponse
     {
+        // Mandat 2026-12-24 : réglage admin « lien de paiement par e-mail ».
+        // Désactivé (défaut) : l'endpoint refuse l'envoi — le paiement se
+        // fait directement sur la page de la phase 2 (le front ne propose
+        // d'ailleurs plus la saisie d'e-mail dans ce mode).
+        if (! \App\Models\Setting::paymentLinkEmailEnabled()) {
+            return response()->json([
+                'code' => 'payment_link_email_disabled',
+                'error' => "L'envoi du lien de paiement par e-mail est désactivé. Le paiement se fait directement sur votre page de souscription.",
+            ], 409);
+        }
+
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);

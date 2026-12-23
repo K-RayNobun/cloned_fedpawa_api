@@ -42,6 +42,17 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
 
+    // ===== Paramètres publics du site (mandat 2026-12-24) =====
+    // Réglages UX pilotés depuis le dashboard admin (onglet Paramètres).
+    // PUBLIC : ces valeurs contrôlent des parcours (vérification e-mail,
+    // lien de paiement par e-mail), rien de sensible n'y figure.
+    Route::get('/settings', function () {
+        return response()->json([
+            'email_verification_enabled' => \App\Models\Setting::emailVerificationEnabled(),
+            'payment_link_email_enabled' => \App\Models\Setting::paymentLinkEmailEnabled(),
+        ]);
+    });
+
     // ===== Section BE-AUTH (parité src/Controller/AuthController.php) =====
     // Mêmes contrats JSON/codes HTTP que le PHP source ; sessions → tokens Sanctum.
     Route::prefix('auth')->group(function (): void {

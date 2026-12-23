@@ -463,28 +463,44 @@ class AdminController extends Controller
     {
         return response()->json([
             'email_verification_enabled' => Setting::emailVerificationEnabled(),
+            'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
         ]);
     }
 
-    /** POST /api/v1/admin/settings — met à jour les paramètres autorisés. */
+    /** POST /api/v1/admin/settings — met à jour les paramètres autorisés.
+     * Chaque clé est optionnelle (au moins une requise) : le dashboard
+     * n'envoie que le paramètre modifié. */
     public function updateSettings(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'email_verification_enabled' => ['required', 'boolean'],
+            'email_verification_enabled' => ['nullable', 'boolean'],
+            'payment_link_email_enabled' => ['nullable', 'boolean'],
         ]);
+        $changes = [];
 
-        Setting::put('email_verification_enabled', $data['email_verification_enabled'] ? '1' : '0');
+        if (array_key_exists('email_verification_enabled', $data)) {
+            Setting::put('email_verification_enabled', $data['email_verification_enabled'] ? '1' : '0');
+            $changes[] = 'email_verification_enabled = '.($data['email_verification_enabled'] ? '1' : '0');
+        }
+        if (array_key_exists('payment_link_email_enabled', $data)) {
+            Setting::put('payment_link_email_enabled', $data['payment_link_email_enabled'] ? '1' : '0');
+            $changes[] = 'payment_link_email_enabled = '.($data['payment_link_email_enabled'] ? '1' : '0');
+        }
+        if ($changes === []) {
+            return response()->json(['error' => 'Aucun paramètre fourni.'], 422);
+        }
 
         AuditService::log(
             'ADMIN_SETTINGS_UPDATE',
             (int) $request->user()->id,
             'setting',
-            'email_verification_enabled = '.($data['email_verification_enabled'] ? '1' : '0')
+            implode(', ', $changes)
         );
 
         return response()->json([
             'message' => 'Paramètres enregistrés.',
             'email_verification_enabled' => Setting::emailVerificationEnabled(),
+            'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
         ]);
     }
 
