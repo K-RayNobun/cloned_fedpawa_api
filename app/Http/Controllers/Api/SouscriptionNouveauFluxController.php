@@ -55,6 +55,7 @@ class SouscriptionNouveauFluxController extends Controller
         $input = $request->validate([
             'email' => 'required|email',
             'pack' => 'required|string|max:255',
+            'periodicite' => 'nullable|string|in:mensuel,semestriel,annuel',
             'nom' => 'required|string|max:255',
             'entreprise' => 'nullable|string|max:255',
             'telephone' => 'nullable|string|max:32',
@@ -71,7 +72,11 @@ class SouscriptionNouveauFluxController extends Controller
         }
 
         $packNormalise = strtolower(trim($input['pack']));
-        $prix = $this->prixServeur($packNormalise, 'mensuel');
+        // Mandat 2026-12-24 : la périodicité est transmise par le front — le
+        // montant du dossier est mensuel × mois (avant : toujours mensuel,
+        // d'où un écart entre la facture affichée et le montant prélevé).
+        $periodicite = strtolower(trim($input['periodicite'] ?? 'mensuel'));
+        $prix = $this->prixServeur($packNormalise, $periodicite);
         $flowToken = bin2hex(random_bytes(16));
         $restorationToken = bin2hex(random_bytes(16));
 
@@ -89,6 +94,7 @@ class SouscriptionNouveauFluxController extends Controller
             'contrat_data' => [
                 'nom' => $input['nom'],
                 'entreprise' => $input['entreprise'] ?? '',
+                'periodicite' => $periodicite,
                 'telephone' => $input['telephone'] ?? '',
                 'adresse' => $input['adresse'] ?? '',
                 'rccm' => $input['rccm'] ?? '',
