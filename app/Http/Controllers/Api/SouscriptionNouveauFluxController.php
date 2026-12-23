@@ -71,6 +71,16 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Client introuvable pour cet e-mail.'], 404);
         }
 
+        // Audit 2026-12-24 : le dossier est créé pour le compte connecté —
+        // un e-mail appartenant à un AUTRE client existant est refusé (avant,
+        // on pouvait rattacher un dossier/contrat signé au compte d'un tiers).
+        $user = $request->user();
+        if ($user && (int) $client->id !== (int) $user->id
+            && $client->email !== $user->email
+            && ! DB::table('admins')->where('email', $user->email)->exists()) {
+            return response()->json(['error' => 'Ce dossier doit être créé avec l\'adresse e-mail de votre compte.'], 403);
+        }
+
         $packNormalise = strtolower(trim($input['pack']));
         // Mandat 2026-12-24 : la périodicité est transmise par le front — le
         // montant du dossier est mensuel × mois (avant : toujours mensuel,
@@ -341,7 +351,9 @@ class SouscriptionNouveauFluxController extends Controller
             json_encode([
                 'draft_id' => $draft->id,
                 'email' => $validated['email'],
-                'token' => $paymentToken,
+                // Audit 2026-12-24 : le jeton n'est JAMAIS journalisé en clair
+                // (valable 24 h sur route publique) — hash seulement.
+                'token' => hash('sha256', $paymentToken),
                 'timestamp_utc' => now()->toIso8601String(),
             ])
         );

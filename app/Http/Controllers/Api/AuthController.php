@@ -586,7 +586,12 @@ class AuthController extends Controller
     public function resetPassword(ResetPasswordRequest $request): JsonResponse
     {
         try {
-            $data = $request->all();
+            // Audit 2026-12-24 : validated() applique la politique du
+            // FormRequest (regex minuscule/majuscule/chiffre/8+) — all()
+            // contournait la validation du mot de passe.
+            $data = $request->validated();
+            $data['email'] = $request->input('email');
+            $data['otp'] = $request->input('otp');
             $email = (string) ($data['email'] ?? '');
 
             // Équivalent stateless du 403 « Session de réinitialisation non autorisée » :

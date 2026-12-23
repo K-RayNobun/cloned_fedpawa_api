@@ -70,7 +70,7 @@ class SouscriptionStoreRequest extends FormRequest
             'rccm_dom' => ['sometimes', 'required_if:statut_structure,existante', 'regex:/^RC\/.*\/[0-9]{4}\/B\/[0-9]{3}$/'],
             'niu_dom' => ['sometimes', 'required_if:statut_structure,existante', 'regex:/^[MNO0-9]{10}$/i'],
             'date_immat' => ['sometimes', 'required_if:statut_structure,existante', 'date', 'before:today'],
-            'pack_domiciliation' => ['sometimes', 'required', 'string', 'in:national-basic,national-pro,inter-pro'],
+            'pack_domiciliation' => ['sometimes', 'nullable', 'string', 'max:255'], // audit 2026-12-24 : règle in: périmée (ancienne grille) retirée
             'duree_engagement' => ['sometimes', 'required', 'in:6,12,24'],
             'gestion_courrier' => ['sometimes', 'required', 'string', 'in:scan,reexpeditions,retention'],
 

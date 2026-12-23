@@ -170,7 +170,7 @@ class PaymentLinkController extends Controller
                 'client',
                 json_encode([
                     'draft_id' => $draft->id,
-                    'payment_token' => $data['token'],
+                    'payment_token' => hash('sha256', (string) $data['token']),
                     'compte_attendu' => $draft->payer_email ?? $draft->signer_email,
                     'deja_paye' => (bool) ($draft->statut === 'completed' || $draft->paiement_transaction_id),
                     'timestamp_utc' => now()->toIso8601String(),
