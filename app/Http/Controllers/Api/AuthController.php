@@ -145,16 +145,34 @@ class AuthController extends Controller
             // 1) Compte admin ? — message dédié, échec throttle compté (parité PHP client)
             $admin = Admin::where('email', $email)->first();
             if ($admin) {
+                // M3 (audit 2026-12-27) : le verrouillage admin DOIT être appliqué
+                // AVANT toute vérification du mot de passe — auparavant le
+                // serveur continuait de tester les mots de passe au-delà du
+                // 5e échec (recordFailure posait le verrou mais personne ne
+                // le consultait pour le scope admin).
+                $remainingAdmin = LoginThrottleService::getRemainingLock($email, 'admin');
+                if ($remainingAdmin > 0) {
+                    $minutes = (int) ceil($remainingAdmin / 60);
+
+                    return response()->json([
+                        'error' => "Trop de tentatives échouées (5). Réessayez dans {$minutes} minute(s) ou contactez le support.",
+                    ], 429);
+                }
+
                 if (! self::passwordMatches($input['mot_de_passe'], $admin->mot_de_passe)) {
                     $justLocked = LoginThrottleService::recordFailure($email, 'admin', $ip);
                     if ($justLocked) {
                         AuditService::log('LOGIN_LOCKED', null, 'admin', "Admin $email verrouillé après 5 échecs (30 min)");
                     }
 
+                    // M3 : réponse générique — l'ancien message « Ceci est un
+                    // compte administrateur » confirmait l'existence du compte
+                    // à quiconque (énumération d'e-mails). La page d'accès admin
+                    // n'est plus mentionnée que sur le login réussi.
                     return response()->json(
-                        $justLocked
-                            ? ['error' => 'Trop de tentatives échouées (5). Votre compte est bloqué pendant 30 minutes.']
-                            : ['error' => 'Ceci est un compte administrateur. Utilisez la page d\'accès admin: /admin_dashboard.html'],
+                        ['error' => $justLocked
+                            ? 'Trop de tentatives échouées (5). Votre compte est bloqué pendant 30 minutes.'
+                            : 'Identifiants invalides'],
                         $justLocked ? 429 : 401
                     );
                 }

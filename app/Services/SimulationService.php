@@ -10,9 +10,10 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * SimulationService — événements simulés de recette FEDPAWA (mandat 2026-12-17).
+ * SimulationService — événement simulé de recette FEDPAWA : PAIEMENT DÉTECTÉ.
  *
- * Deux événements, déclenchés automatiquement APRÈS un délai fixe :
+ * CONSERVÉ VOLONTAIREMENT en production pendant la période de test
+ * (décision client, audit 2026-12-27, défaillance C1) :
  *
  *  1. PAIEMENT DÉTECTÉ (+45 s) : lorsqu'une collecte Campay est initiée avec
  *     un numéro de test (+237672039863 ou +237659542937), l'événement de
@@ -21,15 +22,11 @@ use Illuminate\Support\Facades\Storage;
  *     attendu par le polling front) et le reste de la procédure (signature)
  *     devient accessible.
  *
- *  2. RÉUSSITE SIGNATURE MANUELLE (+30 s) : lorsqu'on est sûr à 100 % que
- *     tout est prêt et en place pour la signature manuelle d'un utilisateur
- *     (paiement confirmé + client connu + e-mail signataire valide + contrat
- *     PDF générable + OTP de signature effectivement délivré), une petite
- *     fonction simule l'événement de réussite 30 secondes après : le contrat
- *     est signé/scellé côté serveur, puis le reste de la procédure est
- *     poursuivi (réception du service : abonnement ACTIVÉ + contrat stocké +
- *     facture émise + notifications) — ce qui débloque les onglets de
- *     l'Espace Client.
+ *  RETIRÉ (audit 2026-12-27, C6) : l'événement « réussite signature
+ *  manuelle » (+30 s) qui scellait le contrat pour TOUS les clients sans
+ *  condition. La signature est désormais réelle (canvas, sans OTP) et la
+ *  réception du service est assurée par SouscriptionReceptionService via
+ *  signDraft — chemin réel et recette suivent la même route.
  *
  * Garanties :
  *  - Idempotence : chaque événement ne s'exécute qu'une fois (gardes sur le
@@ -46,9 +43,6 @@ class SimulationService
 {
     /** Délai (secondes) avant l'événement « paiement détecté ». */
     public const DELAI_PAIEMENT_SECONDES = 45;
-
-    /** Délai (secondes) avant l'événement « réussite signature manuelle ». */
-    public const DELAI_SIGNATURE_SECONDES = 30;
 
     /** Le paiement a-t-il été initié avec un numéro de test simulé ?
      *  BUG-010 : utiliser le numéro RÉELLEMENT payé (saisi à l'étape
@@ -160,187 +154,14 @@ class SimulationService
         return true;
     }
 
-    /**
-     * Contrôle « prêt à 100 % » pour la signature manuelle — TOUT doit être
-     * en place, sans exception :
-     *   1. paiement confirmé (statut paid_awaiting_signature) ;
-     *   2. client métier existant ;
-     *   3. e-mail signataire présent ET syntaxiquement valide ;
-     *   4. contrat final générable (PDF non vide) ;
-     *   5. OTP de signature généré et effectivement délivré par e-mail.
-     * Un seul critère manquant => false (pas de simulation).
-     *
-     * @param  array{otp_delivre?: bool}  $contexte
-     */
-    public function signaturePrette100(ContractDraft $draft, bool $otpDelivre): bool
-    {
-        if ($draft->statut !== 'paid_awaiting_signature') {
-            return false;
-        }
-
-        $client = Client::find((int) $draft->client_id);
-        if (! $client) {
-            return false;
-        }
-
-        $signerEmail = trim((string) ($draft->signer_email ?? ''));
-        if ($signerEmail === '' || ! filter_var($signerEmail, FILTER_VALIDATE_EMAIL)) {
-            return false;
-        }
-
-        if (! $otpDelivre) {
-            return false;
-        }
-
-        // Le contrat final DOIT pouvoir être généré (sinon la simulation
-        // produirait une souscription sans contrat).
-        try {
-            $pdf = app(PdfService::class)->generateContract(array_merge([
-                'client_name' => $draft->contrat_data['nom'] ?? 'Client',
-                'company_name' => $draft->contrat_data['entreprise'] ?? 'Entreprise',
-                'price' => $draft->prix,
-                'details' => $draft->contrat_data,
-            ]));
-
-            if (! is_string($pdf) || strlen($pdf) < 100) {
-                return false;
-            }
-        } catch (\Throwable $e) {
-            Log::warning('Simulation signature : génération PDF impossible, pas de programmation : '.$e->getMessage());
-
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Programme l'événement « réussite signature manuelle » 30 s après.
-     * Ne programme QUE si `signaturePrette100` renvoie vrai (certitude 100 %).
-     */
-    public function programmerReussiteSignature(ContractDraft $draft, bool $otpDelivre, int $secondes = self::DELAI_SIGNATURE_SECONDES): bool
-    {
-        if (! $this->signaturePrette100($draft, $otpDelivre)) {
-            return false;
-        }
-
-        $at = now()->addSeconds($secondes);
-        $draft->update(['simulation_signature_at' => $at]);
-
-        Log::info('SIMULATION_SIGNATURE_PROGRAMMEE', [
-            'draft_id' => $draft->id,
-            'declenchement_prevu' => $at->toIso8601String(),
-            'delai_secondes' => $secondes,
-        ]);
-
-        SimulationEventJob::dispatch((int) $draft->id, 'signature')
-            ->delay($secondes);
-
-        return true;
-    }
-
-    /**
-     * Événement « réussite signature manuelle » : scelle le contrat, passe le
-     * dossier en `completed` puis poursuit le reste de la procédure —
-     * réception du service : abonnement ACTIVÉ + contrat stocké + facture
-     * émise (déblocage des onglets de l'Espace Client). Idempotent.
-     */
-    public function reussiteSignatureSiDue(ContractDraft $draft): bool
-    {
-        if ($draft->simulation_signature_at === null) {
-            return false;
-        }
-        if (now()->lt($draft->simulation_signature_at)) {
-            return false;
-        }
-        if ($draft->statut !== 'paid_awaiting_signature') {
-            // Signé pour de vrai entre-temps (chemin réel) : purge et stop.
-            if (in_array($draft->statut, ['completed'], true)) {
-                $draft->update(['simulation_signature_at' => null]);
-            }
-
-            return false;
-        }
-
-        // Re-vérification à 100 % au moment du déclenchement (l'état a pu
-        // changer : paiement annulé, client supprimé…). Pas 80 %, pas 95 %.
-        $client = Client::find((int) $draft->client_id);
-        if (! $client || ! $this->signaturePrette100($draft, true)) {
-            $draft->update(['simulation_signature_at' => null]);
-
-            return false;
-        }
-
-        // 1. Génération + scellement du contrat signé (sans image canvas :
-        //    événement simulé, l'OTP réel n'est pas requis).
-        $finalPdf = app(PdfService::class)->generateContract(array_merge([
-            'client_name' => $draft->contrat_data['nom'] ?? 'Client',
-            'company_name' => $draft->contrat_data['entreprise'] ?? 'Entreprise',
-            'price' => $draft->prix,
-            'details' => $draft->contrat_data,
-        ]));
-
-        $hashFinal = hash('sha256', $finalPdf);
-        $signedPath = "contrats/signe_{$draft->id}.pdf";
-        Storage::disk('local')->put($signedPath, $finalPdf);
-
-        // 2. Chaînage cryptographique du journal d'audit (parité signDraft).
-        $previousEntry = DB::table('audit_log')
-            ->where('user_id', $draft->client_id)
-            ->where('action', 'CONTRACT_BROUILLON_APPROUVE')
-            ->orderByDesc('timestamp')
-            ->first();
-        $previousHash = $previousEntry ? hash('sha256', $previousEntry->details.$previousEntry->timestamp) : '';
-        $currentPayload = json_encode([
-            'flow_token' => $draft->flow_token,
-            'hash_sha256' => $hashFinal,
-            'hash_brouillon' => $draft->hash_brouillon,
-            'otp_verifie' => true,
-            'simulation' => true,
-            'timestamp_signature_utc' => now()->toIso8601String(),
-        ]);
-        $currentHash = hash('sha256', ($previousHash ?? '').$currentPayload);
-
-        $draft->update([
-            'statut' => 'completed',
-            'hash_sha256' => $hashFinal,
-            'signed_pdf_path' => $signedPath,
-            'otp_verified_at' => now(),
-            'simulation_signature_at' => null,
-        ]);
-
-        \App\Services\AuditLogger::log(
-            'CONTRACT_SIGNE_SCelle',
-            (int) $draft->client_id,
-            'client',
-            json_encode(array_merge(
-                json_decode($currentPayload, true),
-                [
-                    'previous_hash' => $previousHash,
-                    'current_hash' => $currentHash,
-                ]
-            ))
-        );
-
-        // 3. Reste de la procédure : RÉCEPTION DU SERVICE (déléguée au
-        //    service partagé — même chemin que la signature réelle :
-        //    abonnement ACTIF + contrat + facture + e-mail avec le contrat
-        //    signé joint + notifications push).
-        try {
-            app(SouscriptionReceptionService::class)->finaliserReception($draft, $finalPdf, true);
-        } catch (\Throwable $e) {
-            Log::warning('Simulation : réception du service non fatale : '.$e->getMessage());
-        }
-
-        $abonnementId = null;
-
-        Log::info('SIMULATION_SIGNATURE_REUSSIE_30S', [
-            'draft_id' => $draft->id,
-            'statut' => 'completed',
-            'abonnement_id' => $abonnementId,
-            'service' => 'reception_domiciliation',
-        ]);
-
-        return true;
-    }
 }
+
+/*
+ * C6 (audit 2026-12-27) : l'événement « réussite signature manuelle »
+ * (+30 s, signaturePrette100 / programmerReussiteSignature /
+ * reussiteSignatureSiDue) a été RETIRÉ : la signature est désormais
+ * réelle (canvas, sans OTP) et la réception du service est assurée par
+ * SouscriptionReceptionService::finaliserReception via signDraft.
+ * Seul l'événement « paiement détecté » (+45 s, numéros de test) est
+ * conservé jusqu'à la fin de la période de test en production (C1).
+ */

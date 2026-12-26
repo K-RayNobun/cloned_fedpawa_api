@@ -89,11 +89,13 @@ class PaymentLinkController extends Controller
             ?? $request->input('telephone')
             ?? ($draft->contrat_data['telephone'] ?? ''));
         $normalizedPhone = $this->normalizePhoneNumber($phone);
-        // Audit 2026-12-24 (CRITIQUE) : le montant prélevé est TOUJOURS le
-        // prix du dossier (source de vérité serveur) — l'ancien numéro de
-        // test hardcoded réduisait le prélèvement à 1 000 FCFA quel que soit
-        // le pack, sur une route publique.
-        $effectiveAmount = (float) $prix;
+        // DÉCISION CLIENT (audit 2026-12-27, C1) : pendant la période de test
+        // en production, le numéro de test ne paie qu'un montant réduit
+        // (1 000 FCFA) sur cette route publique — mécanisme de recette
+        // volontairement conservé jusqu'à la fin de la période de test.
+        // Au passage en réel : remplacer par `$effectiveAmount = (float) $prix;`.
+        $isTestNumber = CampayService::isSimulatedPhone($normalizedPhone);
+        $effectiveAmount = $isTestNumber ? 1000 : (float) $prix;
 
         if ($campayEnabled && $effectiveAmount > 0) {
             try {

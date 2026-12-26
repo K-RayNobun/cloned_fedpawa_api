@@ -14,6 +14,18 @@ use Illuminate\Support\Facades\Storage;
 
 class PaiementVirementController extends Controller
 {
+    /** Résout le client métier de l'utilisateur Sanctum connecté (C4,
+     *  audit 2026-12-27 : la jointure fiable users <-> clients est
+     *  l'E-MAIL — paiements_virements.client_id doit contenir clients.id,
+     *  pas users.id). */
+    private function clientForUser(\Illuminate\Contracts\Auth\Authenticatable|null $user): ?object
+    {
+        if (!$user || empty($user->email)) {
+            return null;
+        }
+
+        return DB::table('clients')->where('email', $user->email)->first();
+    }
     /** POST /api/v1/souscription/{draftId}/paiement-virement/init
      * Initialise un paiement par virement bancaire.
      * Retourne les infos bancaires du compte destinataire.
@@ -23,13 +35,17 @@ class PaiementVirementController extends Controller
         $user = $request->user();
 
         // Audit 2026-12-24 (IDOR) : le virement n'est initié que par le
-        // propriétaire du dossier (ou un admin).
+        // propriétaire du dossier (ou un admin). C4 (2026-12-27) : le
+        // propriétaire est résolu PAR E-MAIL (client métier), pas par
+        // identifiant numérique users.id.
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
-        if ((int) $draft->client_id !== (int) $user->id
-            && $draft->signer_email !== $user->email
+        $client = $this->clientForUser($user);
+        $proprietaire = ($client !== null && (int) $draft->client_id === (int) $client->id)
+            || (!empty($draft->signer_email) && strcasecmp((string) $draft->signer_email, (string) ($user->email ?? '')) === 0);
+        if (! $proprietaire
             && ! DB::table('admins')->where('email', $user->email)->exists()) {
             return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
         }
@@ -54,9 +70,12 @@ class PaiementVirementController extends Controller
             ], 500);
         }
 
-        // Créer l'enregistrement de paiement virement en attente
+        // Créer l'enregistrement de paiement virement en attente.
+        // C4 : on stocke clients.id (identifiant métier) — la liste admin
+        // jointe sur clients.id retrouvait le MAUVAIS client (users.id
+        // stocké auparavant).
         $paiementId = DB::table('paiements_virements')->insertGetId([
-            'client_id' => $user->id,
+            'client_id' => (int) ($client?->id ?? $user->id),
             'draft_id' => $draftId,
             'montant' => $montant,
             'devise' => $devise,
@@ -103,11 +122,21 @@ class PaiementVirementController extends Controller
             'reference_transaction' => ['required', 'string', 'max:255'],
         ]);
 
-        // Récupérer le paiement virement en attente pour ce client/draft
+        // Récupérer le paiement virement en attente pour ce client/draft.
+        // C4 : correspondance sur clients.id, avec repli sur l'ancien
+        // users.id pour les paiements créés avant le correctif.
+        $client = $this->clientForUser($user);
         $paiement = DB::table('paiements_virements')
-            ->where('client_id', $user->id)
             ->where('draft_id', $draftId)
             ->where('statut', 'en_attente')
+            ->where(function ($q) use ($client, $user) {
+                if ($client) {
+                    $q->where('client_id', (int) $client->id);
+                }
+                if (!empty($user->id)) {
+                    $q->orWhere('client_id', (int) $user->id);
+                }
+            })
             ->orderByDesc('id')
             ->first();
 
@@ -165,8 +194,15 @@ class PaiementVirementController extends Controller
             return response()->json(['error' => 'Accès administrateur requis.'], 403);
         }
 
-        $virements = DB::table('paiements_virements as pv')
-            ->join('clients as c', 'c.id', '=', 'pv.client_id')
+        // M9 (audit 2026-12-27) : filtre par défaut sur le statut
+        // 'en_attente' — la liste renvoyait TOUS les virements, y compris
+        // déjà traités ; ?statut=all|valide|rejete permet l'historique.
+        // Jointure LEFT JOIN (C4) : les paiements antérieurs au correctif
+        // (client_id = users.id) restent visibles avec champs client à null
+        // plutôt que de disparaître de la liste admin.
+        $statutFiltre = (string) $request->query('statut', 'en_attente');
+        $requete = DB::table('paiements_virements as pv')
+            ->leftJoin('clients as c', 'c.id', '=', 'pv.client_id')
             ->select(
                 'pv.id',
                 'pv.client_id',
@@ -185,9 +221,11 @@ class PaiementVirementController extends Controller
                 'pv.date_validation',
                 'pv.motif_rejet',
                 'pv.draft_id',
-            )
-            ->orderByDesc('pv.date_soumission')
-            ->get();
+            );
+        if ($statutFiltre !== 'all' && $statutFiltre !== '') {
+            $requete->where('pv.statut', $statutFiltre);
+        }
+        $virements = $requete->orderByDesc('pv.date_soumission')->get();
 
         return response()->json([
             'virements' => $virements,
@@ -209,7 +247,7 @@ class PaiementVirementController extends Controller
         }
 
         $virement = DB::table('paiements_virements as pv')
-            ->join('clients as c', 'c.id', '=', 'pv.client_id')
+            ->leftJoin('clients as c', 'c.id', '=', 'pv.client_id')
             ->select(
                 'pv.id',
                 'pv.client_id',
@@ -399,9 +437,18 @@ class PaiementVirementController extends Controller
     {
         $user = $request->user();
 
+        // C4 : recherche sur clients.id avec repli sur l'ancien users.id.
+        $client = $this->clientForUser($user);
         $paiement = DB::table('paiements_virements')
             ->where('draft_id', $draftId)
-            ->where('client_id', $user->id)
+            ->where(function ($q) use ($client, $user) {
+                if ($client) {
+                    $q->where('client_id', (int) $client->id);
+                }
+                if (!empty($user->id)) {
+                    $q->orWhere('client_id', (int) $user->id);
+                }
+            })
             ->orderByDesc('id')
             ->first();
 

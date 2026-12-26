@@ -117,8 +117,9 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/signature', [SouscriptionController::class, 'finalize'])->middleware('email_verified');
         Route::post('/paiement/verifier', [SouscriptionController::class, 'verifyPayment'])->middleware('email_verified');
         // Signature électronique — chaîne complète côté serveur (C1)
+        // C3 (audit 2026-12-27) : l'OTP de signature a été complètement retiré
+        // — plus de route /signature/otp ni de vérification OTP dans signer().
         Route::post('/signature/dossier', [SignatureController::class, 'createDossier'])->middleware('email_verified');
-        Route::post('/signature/otp', [SignatureController::class, 'sendOtp'])->middleware('email_verified');
         Route::post('/signature/signer', [SignatureController::class, 'signer'])->middleware('email_verified');
         Route::get('/signature/dossier/{id}', [SignatureController::class, 'getDossierState'])->middleware('email_verified');
         Route::get('/signature/dossier/{id}/contrat.pdf', [SignatureController::class, 'downloadSignedContract'])->middleware('email_verified');

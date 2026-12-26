@@ -102,6 +102,8 @@ class DashboardController extends Controller
                 return response()->json(['error' => 'Cet e-mail est déjà utilisé'], 409);
             }
 
+            $ancienEmail = (string) $request->user()->email;
+
             DB::table('clients')->where('id', $clientId)->update([
                 'nom' => htmlspecialchars(trim($data['nom'])),
                 'entreprise' => htmlspecialchars(trim($data['entreprise'] ?? '')),
@@ -109,6 +111,17 @@ class DashboardController extends Controller
                 'telephone' => htmlspecialchars(trim($data['telephone'] ?? '')),
                 'adresse' => htmlspecialchars(trim($data['adresse'] ?? '')),
             ]);
+
+            // M8 (audit 2026-12-27) : synchroniser l'e-mail côté table users.
+            // Sans cela, clientId() (qui résout le client PAR L'E-MAIL du
+            // jeton Sanctum) échouait silencieusement après le changement :
+            // dashboard, contrats et factures devenaient inaccessibles.
+            if (strcasecmp($ancienEmail, $email) !== 0) {
+                DB::table('users')->where('email', $ancienEmail)->update([
+                    'email' => $email,
+                    'name' => trim($data['nom']),
+                ]);
+            }
 
             return response()->json(['message' => 'Profil mis à jour']);
         } catch (\Throwable $e) {

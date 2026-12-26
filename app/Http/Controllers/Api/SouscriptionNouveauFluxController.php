@@ -160,11 +160,11 @@ class SouscriptionNouveauFluxController extends Controller
             return $forbidden;
         }
 
-        // Filet de sécurité des événements simulés : au premier passage après
-        // l'échéance (45 s paiement / 30 s signature), l'événement s'exécute
-        // ici même si aucun worker de queue n'est actif. Idempotent.
+        // Filet de sécurité de l'événement « paiement détecté » (+45 s,
+        // numéros de test uniquement — C1 conservé pendant la période de
+        // test en production) : exécution au premier passage après
+        // l'échéance même si aucun worker de queue n'est actif. Idempotent.
         $this->simulation->confirmationPaiementSiDue($draft);
-        $this->simulation->reussiteSignatureSiDue($draft->refresh());
         $draft->refresh();
 
         return response()->json([
@@ -208,10 +208,11 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Token de restauration expiré.'], 410);
         }
 
-        // Vérification de propriété : l'utilisateur authentifié doit être le client ou le signataire
-        $user = $request->user();
-        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
-            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        // Vérification de propriété : l'utilisateur authentifié doit être le
+        // client (résolu par e-mail) ou le signataire (C2/C4).
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         return response()->json([
@@ -251,9 +252,10 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        $user = $request->user();
-        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
-            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        // C2/C4 : garde de propriété par e-mail (jamais users.id vs clients.id).
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         // NIVEAU 2: Sécuriser l'accès à l'étape signature
@@ -309,9 +311,10 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        $user = $request->user();
-        if ($user && $draft->client_id !== $user->id && $draft->signer_email !== $user->email) {
-            return response()->json(['error' => 'Non autorisé sur ce dossier.'], 403);
+        // C2/C4 : garde de propriété par e-mail.
+        $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
+        if ($forbidden) {
+            return $forbidden;
         }
 
         $validated = $request->validate([
@@ -375,13 +378,15 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
 
         // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
-        // admin) peut agir sur ce dossier.
+        // admin) peut agir sur ce dossier. CORRECTION 2026-12-27 : la garde
+        // était insérée APRÈS le return dans le bloc if (!$draft) — elle
+        // n'était JAMAIS exécutée (code mort, IDOR toujours ouvert).
         $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
         if ($forbidden) {
             return $forbidden;
-        }
         }
 
         if (!$input['approuve']) {
@@ -481,20 +486,24 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
 
         // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
-        // admin) peut agir sur ce dossier.
+        // admin) peut agir sur ce dossier. CORRECTION 2026-12-27 : la garde
+        // était insérée APRÈS le return dans le bloc if (!$draft) — elle
+        // n'était JAMAIS exécutée (code mort, IDOR toujours ouvert).
         $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
         if ($forbidden) {
             return $forbidden;
         }
-        }
 
-        // NIVEAU 2: Vérifier que le paiement est confirmé avant d'autoriser la signature
-        // On n'autorise la signature qu'après approbation du brouillon (awaiting_payment) et
-        // paiement initié/confirmé (completed après webhook Campay). L'ancien statut
-        // awaiting_signature n'existe plus dans le flux Preview → Paiement → Signature.
-        if (!in_array($draft->statut, ['awaiting_payment', 'paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
+        // NIVEAU 2 + M5 (audit 2026-12-27) : le paiement doit être CONFIRMÉ
+        // avant la signature. Statuts autorisés : 'paid' (webhook),
+        // 'paid_awaiting_signature' (simulation +45 s / validation virement),
+        // 'payment_completed', 'completed'. L'ancien statut 'awaiting_payment'
+        // (contrat approuvé mais NON payé) a été retiré : il permettait de
+        // sceller un contrat sans paiement (M5).
+        if (!in_array($draft->statut, ['paid', 'paid_awaiting_signature', 'en_attente_validation_virement', 'completed', 'payment_completed'])) {
             return response()->json(['error' => 'La signature n\'est autorisée qu\' après confirmation du paiement.'], 403);
         }
 
@@ -622,13 +631,15 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
 
         // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
-        // admin) peut agir sur ce dossier.
+        // admin) peut agir sur ce dossier. CORRECTION 2026-12-27 : la garde
+        // était insérée APRÈS le return dans le bloc if (!$draft) — elle
+        // n'était JAMAIS exécutée (code mort, IDOR toujours ouvert).
         $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
         if ($forbidden) {
             return $forbidden;
-        }
         }
 
         if ($draft->statut !== 'awaiting_payment') {
@@ -789,9 +800,8 @@ class SouscriptionNouveauFluxController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        // Filet de sécurité événement simulé « paiement détecté » (+45 s).
+        // Filet de sécurité événement « paiement détecté » (+45 s).
         $this->simulation->confirmationPaiementSiDue($draft);
-        $this->simulation->reussiteSignatureSiDue($draft->refresh());
         $draft->refresh();
 
         return response()->json([
@@ -865,19 +875,33 @@ class SouscriptionNouveauFluxController extends Controller
      * Garde anti-IDOR (audit 2026-12-24, CRITIQUE) : un dossier du tunnel
      * n'est accessible qu'à son propriétaire — client_id OU signer_email —
      * ou à un administrateur (support). Retourne la réponse 403 à renvoyer,
-     * ou null si l'accès est autorisé. $user null => permissif (le guard
-     * sanctum a déjà filtré ; tokens admin créés sur App\Models\Admin ne
-     * sont pas résolus par le provider users).
+     * ou null si l'accès est autorisé (propriétaire par e-mail, signataire
+     * ou admin). $user null => refus (routes auth:sanctum, défense en
+     * profondeur).
      */
     private function forbiddenSiNonProprietaire(Request $request, ContractDraft $draft): ?JsonResponse
     {
+        // C4 (audit 2026-12-27) : contract_drafts.client_id stocke clients.id,
+        // pas users.id — les deux auto-incréments sont indépendants et leur
+        // comparaison directe accordait l'accès en cas de collision. La
+        // jointure fiable entre users et clients est l'E-MAIL : on résout le
+        // client métier par l'e-mail du jeton Sanctum.
         $user = $request->user();
         if (!$user) {
+            // Routes derrière auth:sanctum : l'utilisateur est toujours
+            // présent ; par défaut on refuse plutôt que d'autoriser.
+            return response()->json(['error' => 'Authentification requise.'], 401);
+        }
+
+        $client = \App\Models\Client::where('email', $user->email)->first();
+        if ($client !== null && (int) $draft->client_id === (int) $client->id) {
             return null;
         }
-        if ((int) $draft->client_id === (int) $user->id || $draft->signer_email === $user->email) {
+        if (!empty($draft->signer_email)
+            && strcasecmp((string) $draft->signer_email, (string) $user->email) === 0) {
             return null;
         }
+
         $estAdmin = DB::table('admins')->where('email', $user->email)->exists()
             || DB::table('clients')->where('email', $user->email)->where('role', 'admin')->exists();
         if ($estAdmin) {
@@ -915,7 +939,12 @@ class SouscriptionNouveauFluxController extends Controller
             return false;
         }
         $expected = hash_hmac('sha256', $request->getContent(), $secret);
-        return hash_equals($expected, $hmac);
+
+        // Campay envoie « sha256=<hmac> » (parité WebhookController) ; le
+        // HMAC nu est accepté pour compatibilité avec un émetteur configuré
+        // sans préfixe.
+        return hash_equals('sha256=' . $expected, (string) $hmac)
+            || hash_equals($expected, (string) $hmac);
     }
 
     /** POST /api/v1/souscription-nouveau-flux/{draftId}/email-link — Collecte de l'email dédié */
@@ -928,13 +957,15 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
 
         // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
-        // admin) peut agir sur ce dossier.
+        // admin) peut agir sur ce dossier. CORRECTION 2026-12-27 : la garde
+        // était insérée APRÈS le return dans le bloc if (!$draft) — elle
+        // n'était JAMAIS exécutée (code mort, IDOR toujours ouvert).
         $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
         if ($forbidden) {
             return $forbidden;
-        }
         }
 
         // Mettre à jour l'email payeur/dédié
@@ -980,13 +1011,15 @@ class SouscriptionNouveauFluxController extends Controller
         $draft = ContractDraft::find($draftId);
         if (!$draft) {
             return response()->json(['error' => 'Dossier introuvable.'], 404);
+        }
 
         // Garde anti-IDOR (audit 2026-12-24) : seul le propriétaire (ou un
-        // admin) peut agir sur ce dossier.
+        // admin) peut agir sur ce dossier. CORRECTION 2026-12-27 : la garde
+        // était insérée APRÈS le return dans le bloc if (!$draft) — elle
+        // n'était JAMAIS exécutée (code mort, IDOR toujours ouvert).
         $forbidden = $this->forbiddenSiNonProprietaire($request, $draft);
         if ($forbidden) {
             return $forbidden;
-        }
         }
 
         if ($draft->statut !== 'awaiting_payment') {

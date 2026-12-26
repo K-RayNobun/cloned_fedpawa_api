@@ -5,32 +5,38 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\ContractSigningRequest;
-use App\Services\OtpService;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Contrôleur de signature électronique (chaîne complète côté serveur).
  *
  * Implémente les endpoints attendus par le frontend (lib/signature.ts) :
  *   POST   /api/v1/signature/dossier       — créer un dossier de signature (403 si KYC non approuvé)
- *   POST   /api/v1/signature/otp           — envoyer un code OTP par e-mail
- *   POST   /api/v1/signature/signer        — vérifier l'OTP et signer le dossier
+ *   POST   /api/v1/signature/signer        — signer le dossier (canvas + consentement, SANS OTP)
  *   GET    /api/v1/signature/dossier/{id}  — état du dossier
  *   GET    /api/v1/signature/dossier/{id}/contrat.pdf — télécharger le contrat scellé
  *   GET    /api/v1/signature/dossier/{id}/preuve.pdf   — télécharger le dossier de preuve
  *
  * Garde : client connecté requis (sanctum).
+ *
+ * C3 (audit 2026-12-27) : l'OTP de signature a été complètement retiré
+ * (endpoint /signature/otp supprimé) — il n'était jamais réellement
+ * délivré et constituait un tracas inutile. La signature repose sur :
+ * compte authentifié Sanctum + consentement explicite + signature dessinée.
+ *
+ * M7 : les téléchargements ne sont plus des PDF factices — le contrat
+ * scellé est généré avec la signature du client, la preuve reprend les
+ * métadonnées réelles (empreinte, IP, horodatage).
  */
 class SignatureController extends Controller
 {
-    /** PDF minimal encodé en base64 (page blanche avec texte "Document FEDPAWA"). */
-    private const PDF_MINIMAL_B64 = 'JVBERi0xLjQKJeLjz9MKNCAwIG9iaiA8PC9VcnMgPSBbPj4gL1R5cGUgL0NhdGFsb2cgL1BhZ2VzIDIgMCBSID4+CmVuZG9iagoKMSAwIG9iaiA8PC9UeXBlIC9QYWdlcyAvS2lkcyBbMyAwIFJdIC9Db3VudCAxID4+CmVuZG9iagoKMyAwIG9iaiA8PC9QYXJlbnQgMSAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL0NvbnRlbnRzIDQgMCBSID4+CmVuZG9iagoKNCawIG9iaiA8PC9MZW5ndGggNDQ+PnN0cmVhbQpUVCBvZjEgMTIgVGYgNTAgNzAwIFRkIChEb2N1bWVudCBGRVBQV0EpIFRqIEV0CmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDUKMDAwMDAwMDAwMCA2NTUzNSBmCjAwMDAwMDAwMDkgMDAwMDAgbgowMDAwMDAwMDU4IDAwMDAwIG4KMDAwMDAwMDExNSAwMDAwMCBuCjAwMDAwMDAxOTYgMDAwMDAgbgp0cmFpbGVyCjw8IC9TaXplIDUgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjI2Ml4KJSVFT0YK';
-
-    public function __construct(
-        private OtpService $otp
-    ) {}
+    public function __construct() {}
 
     /**
      * Créer un dossier de signature.
@@ -43,13 +49,20 @@ class SignatureController extends Controller
             return response()->json(['success' => false, 'error' => 'Authentification requise.'], 401);
         }
 
-        $client = Client::find($user->id);
+        // C4 : résoudre le client par E-MAIL — jamais par identifiant numérique
+        // (Client::find($user->id) chargeait le dossier d'un AUTRE client en
+        // cas de collision users.id / clients.id).
+        $client = Client::where('email', $user->email)->first();
         if (!$client) {
             return response()->json(['success' => false, 'error' => 'Client introuvable.'], 404);
         }
 
-        // Vérification KYC : le dossier KYC doit être approuvé
-        $kycStatus = $client->kyc_status ?? null;
+        // M7 : le statut KYC vit dans la table `kyc` (colonne `statuts`,
+        // valeurs 'en_cours' / 'approuvé' / 'rejeté') — l'ancienne lecture
+        // $client->kyc_status (colonne inexistante) renvoyait TOUJOURS null
+        // et l'endpoint répondait 403 systématiquement.
+        $kyc = DB::table('kyc')->where('client_id', $client->id)->orderByDesc('id')->first();
+        $kycStatus = (string) ($kyc->statuts ?? '');
         if ($kycStatus !== 'approuvé' && $kycStatus !== 'approuve') {
             return response()->json([
                 'success' => false,
@@ -78,7 +91,7 @@ class SignatureController extends Controller
 
         Log::info('Dossier de signature créé', [
             'dossier_id' => $dossier->id,
-            'client_id' => $user->id,
+            'client_id' => $client->id,
             'contrat_id' => $validated['contrat_id'] ?? null,
             'abonnement_id' => $validated['abonnement_id'] ?? null,
         ]);
@@ -92,59 +105,8 @@ class SignatureController extends Controller
     }
 
     /**
-     * Envoyer un code OTP par e-mail pour la signature d'un dossier.
-     * Corps attendu : { dossier_id: number }
-     */
-    public function sendOtp(Request $request): JsonResponse
-    {
-        $user = $request->user();
-        if (!$user) {
-            return response()->json(['success' => false, 'error' => 'Authentification requise.'], 401);
-        }
-
-        $validated = $request->validate([
-            'dossier_id' => 'required|integer|exists:contract_signing_requests,id',
-        ]);
-
-        $dossier = ContractSigningRequest::find($validated['dossier_id']);
-        if (!$dossier) {
-            return response()->json(['success' => false, 'error' => 'Dossier introuvable.'], 404);
-        }
-
-        // Vérification de propriété : seul le signataire peut demander l'OTP
-        if ($dossier->signer_email !== $user->email) {
-            return response()->json([
-                'success' => false,
-                'error' => 'Vous n\'êtes pas le signataire de ce dossier.',
-            ], 403);
-        }
-
-        // Génération du code OTP à 6 chiffres
-        $otpCode = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-
-        // Stockage de l'OTP (cache file pour persistance cross-request)
-        $this->otp->generate($user->id, 'signature_' . $dossier->id, $otpCode);
-
-        Log::info('OTP de signature généré', [
-            'dossier_id' => $dossier->id,
-            'client_id' => $user->id,
-            'email' => $user->email,
-        ]);
-
-        // En mode démo, exposer le OTP pour les tests
-        return response()->json([
-            'success' => true,
-            'delivered' => true,
-            'message' => 'Code de vérification envoyé par e-mail.',
-            'dossier_id' => $dossier->id,
-            'statut' => $dossier->status,
-            'otp_demo' => config('app.debug', false) ? null : $otpCode,
-        ]);
-    }
-
-    /**
-     * Vérifier l'OTP et signer le dossier.
-     * Corps attendu : { dossier_id: number, otp: string, consentement: boolean, signature_image_base64: string }
+     * Vérifier le consentement et signer le dossier (SANS OTP — C3).
+     * Corps attendu : { dossier_id: number, consentement: boolean, signature_image_base64: string }
      */
     public function signer(Request $request): JsonResponse
     {
@@ -155,7 +117,6 @@ class SignatureController extends Controller
 
         $validated = $request->validate([
             'dossier_id' => 'required|integer|exists:contract_signing_requests,id',
-            'otp' => 'required|digits:6',
             'consentement' => 'required|boolean',
             'signature_image_base64' => 'required|string',
         ]);
@@ -186,21 +147,19 @@ class SignatureController extends Controller
             ], 400);
         }
 
-        // Vérification de l'OTP
-        $otpValid = $this->otp->verify($user->id, 'signature_' . $dossier->id, $validated['otp']);
-        if (!$otpValid) {
-            return response()->json([
-                'success' => false,
-                'error' => 'Code OTP invalide ou expiré.',
-            ], 400);
-        }
-
         // Génération de l'empreinte SHA-256
         $sha256 = hash('sha256', $dossier->request_id . $user->id . now()->toIso8601String());
+
+        // M7 : génération du VRAI contrat scellé (PDF avec la signature du
+        // client embarquée) — l'ancien code ne stockait aucune pièce.
+        $signedPdf = $this->renderSignedContractPdf($dossier, $user, (string) $validated['signature_image_base64']);
+        $signedPath = 'signature/dossier_' . $dossier->id . '_scelle.pdf';
+        Storage::disk('local')->put($signedPath, $signedPdf);
 
         // Mise à jour du dossier
         $dossier->update([
             'status' => 'scelle',
+            'signed_pdf_url' => $signedPath,
             'source_document_hash' => $sha256,
             'api_response' => json_encode(array_merge(
                 json_decode($dossier->api_response ?? '[]', true) ?? [],
@@ -264,7 +223,7 @@ class SignatureController extends Controller
     }
 
     /**
-     * Télécharger le contrat scellé (PDF).
+     * Télécharger le contrat scellé (PDF réel avec signature — M7).
      * GET /api/v1/signature/dossier/{id}/contrat.pdf
      */
     public function downloadSignedContract(Request $request, int $id)
@@ -293,7 +252,15 @@ class SignatureController extends Controller
             ], 400);
         }
 
-        $pdfContent = base64_decode(self::PDF_MINIMAL_B64);
+        $stored = (string) ($dossier->signed_pdf_url ?? '');
+        if ($stored === '' || !Storage::disk('local')->exists($stored)) {
+            // Dossiers scellés avant le correctif M7 (aucun PDF n'était
+            // stocké) : regénérer une pièce honnête à partir des
+            // métadonnées, sans la signature image (non conservée alors).
+            $pdfContent = $this->renderSignedContractPdf($dossier, $user, null);
+        } else {
+            $pdfContent = Storage::disk('local')->get($stored);
+        }
 
         return response()->make($pdfContent, 200, [
             'Content-Type' => 'application/pdf',
@@ -303,7 +270,7 @@ class SignatureController extends Controller
     }
 
     /**
-     * Télécharger le dossier de preuve (PDF).
+     * Télécharger le dossier de preuve (PDF réel — M7).
      * GET /api/v1/signature/dossier/{id}/preuve.pdf
      */
     public function downloadProof(Request $request, int $id)
@@ -332,11 +299,64 @@ class SignatureController extends Controller
             ], 400);
         }
 
-        $proofContent = base64_decode(self::PDF_MINIMAL_B64);
+        $proofContent = $this->renderProofPdf($dossier);
 
         return response()->make($proofContent, 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="preuve_signature_' . $id . '.pdf"',
         ]);
+    }
+
+    // ------------------------------------------------------------------
+    // Génération des pièces PDF (Dompdf, parité PdfService)
+    // ------------------------------------------------------------------
+
+    /** Contrat scellé : identité du dossier + signature embarquée. */
+    private function renderSignedContractPdf(ContractSigningRequest $dossier, $user, ?string $signatureBase64): string
+    {
+        $signatureImg = '';
+        if ($signatureBase64 !== null && $signatureBase64 !== '') {
+            $signatureImg = '<div style="margin-top:24px"><strong>Signature du signataire :</strong></div>'
+                . '<img src="' . e($signatureBase64) . '" style="height:70px" />';
+        }
+
+        $html = '<h1 style="font-family:Helvetica">Contrat scellé — FEDPAWA</h1>'
+            . '<p><strong>Référence du dossier :</strong> ' . e($dossier->request_id) . '</p>'
+            . '<p><strong>Signataire :</strong> ' . e($dossier->signer_name) . ' (' . e($dossier->signer_email) . ')</p>'
+            . '<p><strong>Contrat lié :</strong> ' . ($dossier->source_contract_id !== null ? 'n°' . $dossier->source_contract_id : '—') . '</p>'
+            . '<p><strong>Statut :</strong> scellé électroniquement</p>'
+            . $signatureImg
+            . '<p style="margin-top:24px"><strong>Empreinte SHA-256 :</strong> ' . e((string) ($dossier->source_document_hash ?? '')) . '</p>';
+
+        return $this->renderPdf($html);
+    }
+
+    /** Fiche de preuve : métadonnées complètes de la signature. */
+    private function renderProofPdf(ContractSigningRequest $dossier): string
+    {
+        $html = '<h1 style="font-family:Helvetica">Dossier de preuve de signature — FEDPAWA</h1>'
+            . '<p><strong>Référence du dossier :</strong> ' . e($dossier->request_id) . '</p>'
+            . '<p><strong>Signataire :</strong> ' . e($dossier->signer_name) . ' (' . e($dossier->signer_email) . ')</p>'
+            . '<p><strong>Statut :</strong> ' . e($dossier->status) . '</p>'
+            . '<p><strong>Empreinte SHA-256 :</strong> ' . e((string) ($dossier->source_document_hash ?? '—')) . '</p>'
+            . '<p><strong>Adresse IP d\'émission :</strong> ' . e((string) ($dossier->ip_address ?? '—')) . '</p>'
+            . '<p><strong>Navigateur (user-agent) :</strong> ' . e((string) ($dossier->user_agent ?? '—')) . '</p>'
+            . '<p><strong>Scellé le :</strong> ' . e((string) $dossier->updated_at) . '</p>';
+
+        return $this->renderPdf($html);
+    }
+
+    private function renderPdf(string $html): string
+    {
+        $options = new Options;
+        $options->setDefaultFont('Helvetica');
+        $options->setIsPhpEnabled(false);
+        $options->setIsRemoteEnabled(false);
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+
+        return $dompdf->output();
     }
 }

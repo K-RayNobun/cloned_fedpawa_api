@@ -133,19 +133,17 @@ class CampayService
     /**
      * Numéro de test ? Normalisation tolérante : chiffres uniquement,
      * indicatif +237 / 237 facultatif.
+     *
+     * DÉCISION CLIENT (audit 2026-12-27, défaillance C1) : les numéros de
+     * test restent actifs EN PRODUCTION jusqu'à la fin de la période de test
+     * en production — le contournement consenti par ces deux numéros NE
+     * DOIT PAS être retiré avant. Au passage en réel, retirer les numéros
+     * de SIMULATED_PHONES (ou réintroduire la porte d'environnement
+     * FEDPAWA_DEMO_MODE) — voir aussi PaymentLinkController (montant réduit
+     * de test) et SimulationService (confirmation +45 s).
      */
     public static function isSimulatedPhone(?string $phone): bool
     {
-        // Audit 2026-12-24 (CRITIQUE) : les numéros de test ne sont honorés
-        // qu'HORS production (ou si FEDPAWA_DEMO_MODE est explicitement
-        // actif). En production, AUCUN numéro ne contourne la collecte
-        // réelle — avant, quiconque connaissait ces deux numéros validait
-        // gratuitement n'importe quel paiement.
-        if (app()->environment('production')
-            && ! filter_var(env('FEDPAWA_DEMO_MODE', 'false'), FILTER_VALIDATE_BOOLEAN)) {
-            return false;
-        }
-
         $digits = preg_replace('/[^0-9]/', '', (string) $phone);
         if ($digits === '') {
             return false;

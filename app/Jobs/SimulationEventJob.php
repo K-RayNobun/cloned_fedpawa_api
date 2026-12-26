@@ -13,10 +13,13 @@ use Illuminate\Queue\SerializesModels;
 /**
  * Job des événements simulés de recette (SimulationService).
  *
- * - event 'paiement'  : événement « paiement détecté » programmé +45 s
- *   après une initiation Campay avec numéro de test.
- * - event 'signature' : événement « réussite signature manuelle »
- *   programmé +30 s après le "prêt à 100 %".
+ * - event 'paiement' : événement « paiement détecté » programmé +45 s
+ *   après une initiation Campay avec numéro de test (maintenu pendant la
+ *   période de test en production — décision client, C1).
+ *
+ * L'événement 'signature' (réussite simulée +30 s) a été RETIRÉ (audit C6) :
+ * la signature est désormais réelle et la réception du service passe par
+ * SouscriptionReceptionService.
  *
  * Idempotent : SimulationService re-valide les gardes (statut + horodatage)
  * à l'exécution. Si le worker est inactif, le filet de sécurité polling
@@ -43,8 +46,6 @@ class SimulationEventJob implements ShouldQueue
 
         if ($this->event === 'paiement') {
             $simulation->confirmationPaiementSiDue($draft);
-        } elseif ($this->event === 'signature') {
-            $simulation->reussiteSignatureSiDue($draft);
         }
     }
 }

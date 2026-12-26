@@ -38,3 +38,9 @@ FEDPAWA-CODEBASE/
 test_*.php
 .phpunit.result.cache
 storage/uploads/
+
+# M6 (audit 2026-12-27) : secrets JAMAIS versionnes — rotation requise
+payment.env
+.env.bak-*
+*.bak-*
+*.bak
