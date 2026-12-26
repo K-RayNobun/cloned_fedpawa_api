@@ -677,6 +677,76 @@ class AuthController extends Controller
     }
 
     // ------------------------------------------------------------------
+    // Changement de mot de passe depuis l'espace client (M12, audit 2026-12-27)
+    // POST /api/v1/auth/password/change — auth requis + mot de passe actuel
+    // ------------------------------------------------------------------
+    public function changePassword(Request $request): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            if (! $user) {
+                return response()->json(['error' => 'Authentification requise'], 401);
+            }
+
+            $input = $request->validate([
+                'mot_de_passe_actuel' => ['required', 'string'],
+                'mot_de_passe' => ['required', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/'],
+            ], [
+                'mot_de_passe_actuel.required' => 'Mot de passe actuel requis',
+                'mot_de_passe.required' => 'Nouveau mot de passe requis',
+                'mot_de_passe.regex' => 'Mot de passe trop faible (min. 8 caractères, 1 majuscule, 1 chiffre)',
+            ]);
+
+            // C4 : résolution du client par e-mail (jamais par identifiant).
+            $client = Client::where('email', $user->email)->first();
+            if (! $client) {
+                return response()->json(['error' => 'Client introuvable'], 404);
+            }
+
+            if (! self::passwordMatches((string) $input['mot_de_passe_actuel'], $client->mot_de_passe)) {
+                return response()->json(['error' => 'Mot de passe actuel incorrect'], 400);
+            }
+
+            if (self::passwordMatches((string) $input['mot_de_passe'], $client->mot_de_passe)) {
+                return response()->json(['error' => 'Le nouveau mot de passe doit être différent de l\'actuel'], 400);
+            }
+
+            $client->mot_de_passe = Hash::make((string) $input['mot_de_passe']);
+            $client->save();
+
+            // Garder le mot de passe Sanctum synchronisé (parité resetPassword :
+            // la valeur passée est le MOT DE PASSE EN CLAIR — le cast 'hashed'
+            // du modèle User le hache à l'écriture).
+            User::updateOrCreate(
+                ['email' => $client->email],
+                ['name' => $client->nom, 'password' => (string) $input['mot_de_passe']]
+            );
+
+            AuditService::log('PASSWORD_CHANGED', (int) $client->id, 'client', 'Mot de passe modifié depuis l\'espace client');
+
+            // Notification catalogue (best-effort, jamais fatal).
+            try {
+                app(PushService::class)->notifyEvent(
+                    (int) $client->id,
+                    'compte_securite',
+                    'Votre mot de passe a été modifié',
+                    'Le mot de passe de votre compte FEDPAWA vient d\'être modifié depuis votre espace client. Si ce n\'est pas vous, contactez immédiatement le support.',
+                    '/espace-client?tab=profil'
+                );
+            } catch (\Throwable $e) {
+                Log::warning('compte_securite (change) non fatal : '.$e->getMessage());
+            }
+
+            return response()->json(['message' => 'Mot de passe mis à jour avec succès']);
+        } catch (\Throwable $e) {
+            report($e);
+            Log::error('Change password error: '.$e->getMessage());
+
+            return response()->json(['error' => 'Erreur interne'], 500);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Helper : utilisateur Sanctum aligné sur le client métier
     // ------------------------------------------------------------------
     private function sanctumUserFor(Client $client): User

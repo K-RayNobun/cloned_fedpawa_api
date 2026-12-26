@@ -72,6 +72,9 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/logout', [AuthController::class, 'logout']);
             // Renvoi du lien de vérification : auth requise, throttle 60 s côté contrôleur
             Route::post('/resend-verification', [AuthController::class, 'resendVerification']);
+            // M12 (audit 2026-12-27) : changement de mot de passe depuis
+            // l'espace client (mot de passe actuel requis).
+            Route::post('/password/change', [AuthController::class, 'changePassword'])->middleware('throttle:5,1');
         });
     });
     // ===== Fin section BE-AUTH =====
@@ -114,6 +117,9 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/souscription/conseil-fiscal', [SouscriptionController::class, 'process'])->middleware('email_verified');
         Route::post('/souscription/oapi', [SouscriptionController::class, 'process'])->middleware('email_verified');
         Route::post('/souscription/contrats', [SouscriptionController::class, 'process'])->middleware('email_verified');
+        // M11 (audit 2026-12-27) : résiliation d'abonnement par le client
+        // lui-même (l'ancien appel front visait une route admin inexistante).
+        Route::delete('/souscription/abonnements/{id}', [SouscriptionController::class, 'resilierAbonnement'])->whereNumber('id');
         Route::post('/signature', [SouscriptionController::class, 'finalize'])->middleware('email_verified');
         Route::post('/paiement/verifier', [SouscriptionController::class, 'verifyPayment'])->middleware('email_verified');
         // Signature électronique — chaîne complète côté serveur (C1)

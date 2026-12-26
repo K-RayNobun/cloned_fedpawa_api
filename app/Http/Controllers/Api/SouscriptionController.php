@@ -500,4 +500,58 @@ class SouscriptionController extends Controller
             return response()->json(['error' => 'Erreur lors de la vérification du paiement'], 500);
         }
     }
+
+    /** DELETE /api/v1/souscription/abonnements/{id} — résiliation par le
+     *  client lui-même (M11, audit 2026-12-27). Le front appelait
+     *  DELETE /api/v1/admin/clients/{id}/abonnement : préfixe admin + route
+     *  inexistante => 404 systématique, résiliation impossible. */
+    public function resilierAbonnement(Request $request, int $id): JsonResponse
+    {
+        try {
+            $user = $request->user();
+            if (! $user) {
+                return response()->json(['error' => 'Authentification requise'], 401);
+            }
+
+            // C4 : résolution du client PAR E-MAIL (jamais users.id).
+            $client = Client::where('email', $user->email)->first();
+            if (! $client) {
+                return response()->json(['error' => 'Client introuvable'], 404);
+            }
+
+            // L'abonnement doit appartenir au client connecté.
+            $abonnement = DB::table('abonnements')->where('id', $id)->first();
+            if (! $abonnement || (int) $abonnement->client_id !== (int) $client->id) {
+                return response()->json(['error' => 'Abonnement introuvable'], 404);
+            }
+            if ($abonnement->statut !== 'actif') {
+                return response()->json(['error' => 'Seul un abonnement actif peut être résilié.'], 400);
+            }
+
+            DB::table('abonnements')->where('id', $id)->update([
+                'statut' => 'resilie',
+            ]);
+
+            AuditLogger::log('ABONNEMENT_RESILIE', (int) $client->id, 'client', 'Abonnement #'.$id.' résilié par le client');
+
+            // Notification catalogue (best-effort, jamais fatal).
+            try {
+                $this->push->notifyEvent(
+                    (int) $client->id,
+                    'abonnement_resilie',
+                    'Abonnement résilié',
+                    'Votre abonnement « '.$abonnement->pack.' » a été résilié à votre demande. Il reste actif jusqu\'à la fin de la période payée.',
+                    '/espace-client?tab=abonnement'
+                );
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('push résiliation non fatal : '.$e->getMessage());
+            }
+
+            return response()->json(['message' => 'Abonnement résilié avec succès.']);
+        } catch (\Exception $e) {
+            report($e);
+
+            return response()->json(['error' => 'Erreur lors de la résiliation'], 500);
+        }
+    }
 }
