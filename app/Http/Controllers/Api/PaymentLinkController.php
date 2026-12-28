@@ -220,31 +220,13 @@ class PaymentLinkController extends Controller
 
     /**
      * Normalise un numéro de téléphone camerounais au format international +237XXXXXXXX.
-     * Accepte les formats : +237XXXXXXXX, 237XXXXXXXX, 0XXXXXXXX, XXXXXXXX,
+     * Délègue à CampayService::normalizePhone (source unique de vérité) :
+     * accepte +237XXXXXXXX, 237XXXXXXXX, 00237XXXXXXXX, 0XXXXXXXX, XXXXXXXX,
      * avec ou sans espaces, tirets, points, parenthèses.
      */
     private function normalizePhoneNumber(string $phone): string
     {
-        // Enlève tout sauf les chiffres et le +
-        $cleaned = preg_replace('/[^+\d]/', '', $phone);
-
-        // Si commence par 0, c'est un format local camerounais : 0XXXXXXXX -> +237XXXXXXXX
-        if (str_starts_with($cleaned, '0')) {
-            return '+237' . substr($cleaned, 1);
-        }
-
-        // Si commence par 237 (sans +), ajoute le +
-        if (str_starts_with($cleaned, '237')) {
-            return '+' . $cleaned;
-        }
-
-        // Si commence déjà par +, garde tel quel
-        if (str_starts_with($cleaned, '+')) {
-            return $cleaned;
-        }
-
-        // Sinon, suppose que c'est déjà un numéro camerounais à 9 chiffres
-        return '+237' . $cleaned;
+        return CampayService::normalizePhone($phone);
     }
 
     /** GET /payment/{token}/download-invoice — Télécharger le PDF de la facture (public, lié au token de paiement) */

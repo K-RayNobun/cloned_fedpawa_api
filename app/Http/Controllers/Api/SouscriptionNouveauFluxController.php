@@ -658,9 +658,13 @@ class SouscriptionNouveauFluxController extends Controller
                 // (request 'phone') doit primer — sinon le numéro de test
                 // entré au paiement est ignoré et le backend rappelle le
                 // téléphone du formulaire (fix : fallback conservé).
-                $phone = $request->input('phone')
-                    ?: ($request->input('telephone')
-                        ?: ($draft->contrat_data['telephone'] ?? ($client?->telephone ?? '')));
+                // Normalisation +237XXXXXXXX (formats variés acceptés) —
+                // CampayService::normalizePhone, canonique partout.
+                $phone = CampayService::normalizePhone(
+                    $request->input('phone')
+                        ?: ($request->input('telephone')
+                            ?: ($draft->contrat_data['telephone'] ?? ($client?->telephone ?? '')))
+                );
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
                 $collecteReussie = strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL';
@@ -838,7 +842,9 @@ class SouscriptionNouveauFluxController extends Controller
         if ($campayEnabled && $draft->prix > 0) {
             try {
                 $client = Client::find((int) $draft->client_id);
-                $phone = $draft->contrat_data['telephone'] ?? ($client?->telephone ?? '');
+                $phone = CampayService::normalizePhone(
+                    (string) ($draft->contrat_data['telephone'] ?? ($client?->telephone ?? ''))
+                );
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'RESUME_DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
             } catch (\Exception $e) {

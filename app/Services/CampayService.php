@@ -159,9 +159,45 @@ class CampayService
         return in_array($digits, self::SIMULATED_PHONES, true);
     }
 
+    /**
+     * Normalise un numéro de téléphone camerounais au format international
+     * +237XXXXXXXX (format attendu par Campay pour l'initiation USSD).
+     *
+     * Formats acceptés (avec ou sans espaces, tirets, points, parenthèses) :
+     * +237672039843 · 237672039843 · 00237672039843 · 0672039843 · 672039843.
+     *
+     * Défense en profondeur : le frontend normalise déjà (lib/phone.ts),
+     * mais tout appel API direct (lien de paiement, webhook, curl) doit
+     * aboutir au même format canonique.
+     */
+    public static function normalizePhone(?string $phone): string
+    {
+        $cleaned = preg_replace('/[^+\d]/', '', (string) $phone);
+        if ($cleaned === '' || $cleaned === '+') {
+            return '';
+        }
+        if (str_starts_with($cleaned, '+237')) {
+            return $cleaned;
+        }
+        if (str_starts_with($cleaned, '00237')) {
+            return '+237'.substr($cleaned, 5);
+        }
+        if (str_starts_with($cleaned, '237')) {
+            return '+'.$cleaned;
+        }
+        if (str_starts_with($cleaned, '0')) {
+            return '+237'.substr($cleaned, 1);
+        }
+
+        // Numéro local à 9 chiffres (6XXXXXXXX) : ajout de l'indicatif.
+        return '+237'.$cleaned;
+    }
+
     /** Initie une collecte Mobile Money. @return array<string,mixed> */
     public function collect(float $amount, string $phone, string $reference): array
     {
+        // Numéro toujours canonisé avant l'appel opérateur (+237XXXXXXXX).
+        $phone = self::normalizePhone($phone);
         // Numéro simulé : paiement validé automatiquement sans Campay réel
         if (self::isSimulatedPhone($phone)) {
             $this->log('Collecte simulée pour numéro de test '.$phone.' — référence '.$reference);
