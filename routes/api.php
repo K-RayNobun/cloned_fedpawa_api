@@ -320,12 +320,12 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/draft', [SouscriptionNouveauFluxController::class, 'createDraft']);
             Route::patch('/{draftId}/step', [SouscriptionNouveauFluxController::class, 'updateStep']);
             Route::post('/{draftId}/approve', [SouscriptionNouveauFluxController::class, 'approveDraft']);
-            Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail']);->middleware('throttle:10,1');
+            Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail'])->middleware('throttle:10,1');
             Route::post('/{draftId}/sign', [SouscriptionNouveauFluxController::class, 'signDraft']);
             // request-otp supprimé (mandat 2026-12-21) : la signature n'exige plus d'OTP
-            Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink']);->middleware('throttle:10,1');
-            Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment']);->middleware('throttle:10,1');
-            Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail']);->middleware('throttle:10,1');
+            Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink'])->middleware('throttle:10,1');
+            Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment'])->middleware('throttle:10,1');
+            Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail'])->middleware('throttle:10,1');
             Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init']);
             Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve']);
             Route::get('/{draftId}/paiement-virement/status', [PaiementVirementController::class, 'status']);
