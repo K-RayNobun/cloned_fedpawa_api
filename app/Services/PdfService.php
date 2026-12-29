@@ -79,10 +79,28 @@ class PdfService
     {
         $dompdf = $this->dompdf();
 
+        // Grille officielle : lignes de frais administratifs (clé 'montantFCFA'
+        // côté frontend, 'montant' côté FraisAdminService PHP).
+        $lignesAdmin = [];
+        foreach ((array) ($data['lignes_admin'] ?? []) as $ligne) {
+            if (!is_array($ligne)) {
+                continue;
+            }
+            $lignesAdmin[] = [
+                'label' => (string) ($ligne['label'] ?? 'Frais administratifs'),
+                'detail' => isset($ligne['detail']) ? (string) $ligne['detail'] : null,
+                'montant' => $ligne['montantFCFA'] ?? $ligne['montant'] ?? null,
+            ];
+        }
+
         $html = View::make('pdf.invoice', [
             'invoice_number' => $data['invoice_number'] ?? 'FAC-2026-001',
             'client_name' => $data['client_name'] ?? 'Client',
             'amount' => $data['amount'] ?? 50000,
+            'service_label' => $data['service_label'] ?? 'Prestation & Services FEDPAWA Corporate Solutions',
+            'honoraire_libelle' => $data['honoraire_libelle'] ?? 'Honoraires FEDPAWA',
+            'lignes_admin' => $lignesAdmin,
+            'note_admin' => $data['note_admin'] ?? \App\Services\FraisAdminService::NOTE_OFFICIELLE,
         ])->render();
 
         $dompdf->loadHtml($html);

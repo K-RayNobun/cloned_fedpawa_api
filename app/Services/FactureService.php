@@ -13,12 +13,26 @@ use Illuminate\Support\Facades\Storage;
  * - active l'abonnement 'en_attente' le plus récent du client (cohérence W-9)
  *   avec date_fin = engagement (mois) ou +1 mois.
  *
+ * Grille Tarifaire Officielle (GRILLE FEDPAWA.pdf) : la facture détaille
+ * désormais les HONORAIRES FEDPAWA (payés en ligne) et les FRAIS
+ * ADMINISTRATIFS officiels (frais & timbres, tarif IGS annuel, taxes OAPI —
+ * facturés au coût réel). Le contexte optionnel $context porte le pack et
+ * les données du dossier ; à défaut, on retombe sur le dernier abonnement
+ * du client (pack) et l'évaluation FraisAdminService.
+ *
  * @return int|null id de la facture créée, null si rien à faire
  */
 class FactureService
 {
-    public static function createForPayment(int $clientId, float $montant, string $transactionId = ''): ?int
-    {
+    /**
+     * @param  array{pack?: ?string, form?: array<string,mixed>}|null  $context
+     */
+    public static function createForPayment(
+        int $clientId,
+        float $montant,
+        string $transactionId = '',
+        ?array $context = null,
+    ): ?int {
         // Idempotence : transaction déjà facturée ?
         if ($transactionId !== '') {
             $chk = DB::table('factures')->where('numero', 'FAC-'.$transactionId)->first();
@@ -29,6 +43,9 @@ class FactureService
 
         $numero = 'FAC-'.($transactionId !== '' ? $transactionId : ('PMT-'.$clientId.'-'.time()));
 
+        // Contexte tarifaire (grille officielle) : honoraires vs frais administratifs.
+        $detail = self::detailTarifaire($clientId, $montant, $context);
+
         // L019: générer le PDF AVANT l'insertion pour ne jamais laisser une facture sans lien_pdf
         $client = DB::table('clients')->where('id', $clientId)->first();
         $pdfContent = null;
@@ -37,6 +54,10 @@ class FactureService
                 'invoice_number' => $numero,
                 'client_name' => $client->nom ?? 'Client',
                 'amount' => (float) $montant,
+                'service_label' => $detail['service_label'] ?? null,
+                'honoraire_libelle' => $detail['honoraire_libelle'] ?? null,
+                'lignes_admin' => $detail['lignes_admin'] ?? [],
+                'note_admin' => $detail['note_admin'] ?? null,
             ]);
             $pdfContent = $pdf;
         } catch (\Exception $e) {
@@ -78,5 +99,67 @@ class FactureService
         }
 
         return $factureId;
+    }
+
+    /**
+     * Détail tarifaire officiel de la facture : honoraires FEDPAWA + lignes
+     * de frais administratifs. Priorité au détail enregistré en phase 1
+     * (contrat_data.frais_admin du dossier), sinon évaluation FraisAdminService.
+     *
+     * @param  array{pack?: ?string, form?: array<string,mixed>, draft?: ?object}|null  $context
+     * @return array{service_label?: string, honoraire_libelle?: string, lignes_admin: array<int, array{label: string, detail?: ?string, montantFCFA?: ?int}>, note_admin?: string}
+     */
+    private static function detailTarifaire(int $clientId, float $montant, ?array $context): array
+    {
+        // 1. Détail enregistré en phase 1 sur le draft du client (contrat_data).
+        $draft = $context['draft'] ?? DB::table('contract_drafts')
+            ->where('client_id', $clientId)
+            ->orderByDesc('id')
+            ->first();
+        $contratData = [];
+        if ($draft) {
+            $raw = $draft->contrat_data ?? null;
+            $contratData = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        }
+        $pack = $context['pack'] ?? ($draft->pack ?? null);
+        $form = $context['form'] ?? $contratData;
+
+        $fa = $contratData['frais_admin'] ?? ($form['frais_admin'] ?? null);
+        if (is_array($fa) && !empty($fa['lignes'])) {
+            return [
+                'service_label' => self::libelleService((string) ($pack ?? '')),
+                'honoraire_libelle' => (string) ($fa['honoraireLibelle'] ?? 'Honoraires FEDPAWA'),
+                'lignes_admin' => $fa['lignes'],
+                'note_admin' => (string) ($fa['note'] ?? FraisAdminService::NOTE_OFFICIELLE),
+            ];
+        }
+
+        // 2. Évaluation serveur depuis le pack + les données du dossier.
+        if ($pack) {
+            $eval = FraisAdminService::evaluerParPack((string) $pack, is_array($form) ? $form : []);
+            if (!empty($eval['lignes_admin'])) {
+                return [
+                    'service_label' => self::libelleService((string) $pack),
+                    'honoraire_libelle' => (string) $eval['honoraire_libelle'],
+                    'lignes_admin' => $eval['lignes_admin'],
+                    'note_admin' => FraisAdminService::NOTE_OFFICIELLE,
+                ];
+            }
+        }
+
+        return ['lignes_admin' => []];
+    }
+
+    private static function libelleService(string $pack): string
+    {
+        $labels = [
+            'domiciliation' => 'Domiciliation d\'Entreprise',
+            'conseil-fiscal' => 'Conseil & Suivi Juridique et Fiscal',
+            'creation-entreprise' => 'Création d\'Entreprise',
+            'oapi' => 'Protection de la Propriété Intellectuelle (OAPI)',
+            'contrats' => 'Rédaction de Contrats',
+        ];
+
+        return $labels[FraisAdminService::serviceDepuisPack($pack)] ?? 'Prestation FEDPAWA';
     }
 }

@@ -64,6 +64,16 @@ class SouscriptionNouveauFluxController extends Controller
             'niu' => 'nullable|string|max:255',
             'representant' => 'nullable|string|max:255',
             'qualite' => 'nullable|string|max:255',
+            // Grille officielle : détail tarifaire (honoraires vs frais
+            // administratifs) évalué en phase 1 — repris par la facture.
+            'frais_admin' => 'nullable|array',
+            'frais_admin.lignes' => 'nullable|array',
+            'frais_admin.lignes.*.label' => 'nullable|string|max:500',
+            'frais_admin.lignes.*.detail' => 'nullable|string|max:500',
+            'frais_admin.lignes.*.montantFCFA' => 'nullable|numeric',
+            'frais_admin.honoraireLibelle' => 'nullable|string|max:500',
+            'frais_admin.honoraireFCFA' => 'nullable|numeric',
+            'frais_admin.note' => 'nullable|string|max:1000',
         ]);
 
         $client = DB::table('clients')->where('email', $input['email'])->first();
@@ -90,6 +100,23 @@ class SouscriptionNouveauFluxController extends Controller
         $flowToken = bin2hex(random_bytes(16));
         $restorationToken = bin2hex(random_bytes(16));
 
+        $contratData = [
+            'nom' => $input['nom'],
+            'entreprise' => $input['entreprise'] ?? '',
+            'telephone' => $input['telephone'] ?? '',
+            'adresse' => $input['adresse'] ?? '',
+            'rccm' => $input['rccm'] ?? '',
+            'niu' => $input['niu'] ?? '',
+            'representant' => $input['representant'] ?? $input['nom'],
+            'qualite' => $input['qualite'] ?? 'Représentant légal',
+            'periodicite' => $periodicite,
+        ];
+        // Détail tarifaire de la grille officielle (phase 1) : conservé dans le
+        // dossier pour la facture (honoraires FEDPAWA vs frais administratifs).
+        if (!empty($input['frais_admin'])) {
+            $contratData['frais_admin'] = $input['frais_admin'];
+        }
+
         $draft = ContractDraft::create([
             'client_id' => $client->id,
             'signer_email' => $input['email'],
@@ -101,17 +128,7 @@ class SouscriptionNouveauFluxController extends Controller
             'current_step' => 'preview',
             'pack' => $input['pack'],
             'prix' => $prix,
-            'contrat_data' => [
-                'nom' => $input['nom'],
-                'entreprise' => $input['entreprise'] ?? '',
-                'periodicite' => $periodicite,
-                'telephone' => $input['telephone'] ?? '',
-                'adresse' => $input['adresse'] ?? '',
-                'rccm' => $input['rccm'] ?? '',
-                'niu' => $input['niu'] ?? '',
-                'representant' => $input['representant'] ?? $input['nom'],
-                'qualite' => $input['qualite'] ?? 'Représentant légal',
-            ],
+            'contrat_data' => $contratData,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
             'session_id' => 'api',

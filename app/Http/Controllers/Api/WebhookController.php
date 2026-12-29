@@ -79,7 +79,15 @@ class WebhookController extends Controller
                 if ($pay) {
                     $factureId = null;
                     try {
-                        $factureId = FactureService::createForPayment((int) $pay->client_id, (float) $pay->montant, (string) $data['transaction_id']);
+                        // Grille officielle : facture avec détail honoraires /
+                        // frais administratifs (pack du draft associé).
+                        $draftAssocie = ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->first();
+                        $factureId = FactureService::createForPayment(
+                            (int) $pay->client_id,
+                            (float) $pay->montant,
+                            (string) $data['transaction_id'],
+                            $draftAssocie ? ['pack' => $draftAssocie->pack, 'draft' => $draftAssocie] : null,
+                        );
                     } catch (\Exception $fe) {
                         report($fe);
                     }

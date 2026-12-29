@@ -3,10 +3,14 @@
     <style>
         body { font-family: Helvetica, Arial, sans-serif; color: #333; line-height: 1.5; margin: 40px; }
         h1 { color: #7A1C1C; font-size: 20px; }
-        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        h2 { color: #15294D; font-size: 13px; letter-spacing: 0.04em; margin: 18px 0 6px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { border: 1px solid #ddd; padding: 10px; text-align: left; font-size: 12px; }
         th { background-color: #f8f9fa; color: #333; }
+        .montant { text-align: right; }
         .total { text-align: right; font-size: 14px; font-weight: bold; margin-top: 20px; }
+        .note { font-size: 10px; color: #555; line-height: 1.6; margin-top: 14px; }
+        .admin { background-color: #fdf8ec; }
     </style>
 </head>
 <body>
@@ -23,14 +27,50 @@
     <p><strong>Facture N° :</strong> {{ $invoice_number ?? 'FAC-2026-001' }}</p>
     <p><strong>Date :</strong> {{ now()->format('d/m/Y') }}</p>
     <p><strong>Client :</strong> {{ $client_name }}</p>
+
+    <h2>HONORAIRES FEDPAWA — payés en ligne</h2>
     <table>
         <thead>
-            <tr><th>Désignation</th><th>Montant (FCFA)</th></tr>
+            <tr><th>Désignation</th><th class="montant">Montant (FCFA)</th></tr>
         </thead>
         <tbody>
-            <tr><td>Prestation & Services FEDPAWA Corporate Solutions</td><td>{{ number_format($amount ?? 50000, 0, ',', ' ') }}</td></tr>
+            <tr>
+                <td>{{ $honoraire_libelle ?? 'Honoraires FEDPAWA' }} — {{ $service_label ?? 'Prestation & Services FEDPAWA Corporate Solutions' }}</td>
+                <td class="montant">{{ number_format($amount ?? 50000, 0, ',', ' ') }}</td>
+            </tr>
         </tbody>
     </table>
-    <div class="total">Total Payé : {{ number_format($amount ?? 50000, 0, ',', ' ') }} FCFA</div>
+
+    @if (!empty($lignes_admin))
+    <h2>FRAIS ADMINISTRATIFS OFFICIELS — facturés au coût réel</h2>
+    <table>
+        <thead>
+            <tr><th>Désignation</th><th class="montant">Montant (FCFA)</th></tr>
+        </thead>
+        <tbody>
+            @foreach ($lignes_admin as $ligne)
+            <tr class="admin">
+                <td>
+                    {{ $ligne['label'] }}
+                    @if (!empty($ligne['detail']))<br><span style="font-size:10px;color:#666;">{{ $ligne['detail'] }}</span>@endif
+                </td>
+                <td class="montant">
+                    @if ($ligne['montant'] !== null)
+                        {{ number_format((float) $ligne['montant'], 0, ',', ' ') }}
+                    @else
+                        Coût réel
+                    @endif
+                </td>
+            </tr>
+            @endforeach
+        </tbody>
+    </table>
+    @endif
+
+    <div class="total">Total Payé (honoraires) : {{ number_format($amount ?? 50000, 0, ',', ' ') }} FCFA</div>
+
+    <p class="note">
+        {{ $note_admin ?? "Les frais administratifs sont des frais officiels (CFCE, enregistrement, timbres, DGI, OAPI) facturés au coût réel, sur présentation des justificatifs. Ils sont distincts des honoraires FEDPAWA." }}
+    </p>
 </body>
 </html>

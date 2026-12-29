@@ -91,10 +91,12 @@ class SouscriptionReceptionService
         // 1.c Facture du paiement (onglet « Factures ») — FactureService est
         // idempotent par numéro de transaction.
         try {
+            // Grille officielle : détail honoraires / frais administratifs.
             FactureService::createForPayment(
                 $clientId,
                 (float) $draft->prix,
-                (string) ($draft->paiement_transaction_id ?? 'DRAFT-'.$draft->id)
+                (string) ($draft->paiement_transaction_id ?? 'DRAFT-'.$draft->id),
+                ['pack' => $draft->pack, 'draft' => $draft],
             );
         } catch (\Throwable $e) {
             Log::warning('Réception : facture non créée (non fatal) : '.$e->getMessage());

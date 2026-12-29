@@ -24,26 +24,49 @@ return [
         'international-business' => 110000,
         'international-premium' => 175000,
 
-        // --- Création & légalisation d'entreprises (frais FEDPAWA) ---
-        'creation-standard' => 100000,
+        // --- Création & légalisation d'entreprises (honoraires FEDPAWA) ---
+        'creation-standard' => 100000, // SARL ≤ 1 000 000 / SARLU — forfait
+        'creation-devis' => 0,          // SA/SAS/capital > 1M — devis personnalisé
 
-        // --- OAPI (Forfait Protect Brand & Tech : de 200 000 à 900 000 / dossier ;
-        //     taxes OAPI, recherche d'antériorité et publications au coût réel) ---
-        'oapi-marque' => 200000,
-        'oapi-logo' => 200000,
-        'oapi-logiciel' => 200000,
-        'oapi-dessin' => 200000,
-        'oapi-brevet' => 200000,
-        'oapi-standard' => 200000,
+        // --- Suivi fiscal : barème IGS en 10 classes (art. C40 LPF) ---
+        'fiscalite-simplifie' => 35000, // classes 1 à 7
+        'fiscalite-cls8-9' => 50000,    // classes 8-9 (CA 10 à 30 M)
+        'fiscalite-cls10' => 75000,     // classe 10 (CA 30 à 50 M)
+        'fiscalite-reel' => 0,          // Régime du Réel — devis personnalisé
 
-        // --- Suivi réglementaire & fiscalité ---
-        'fiscalite-simplifie' => 35000, // à partir de 35 000 FCFA/mois
-        'fiscalite-reel' => 0,          // sur devis personnalisé (pas d'initiation Campay)
+        // --- OAPI : honoraires par type de titre (taxes OAPI au coût réel) ---
+        'oapi-marque' => 350000,
+        'oapi-nom-commercial' => 200000,
+        'oapi-droits-auteur' => 360000,
+        'oapi-dessins-modeles' => 200000,
+        'oapi-modele-utilite' => 200000,
+        'oapi-indications-geographiques' => 300000,
+        'oapi-obtentions-vegetales' => 500000,
+        'oapi-brevets' => 0,            // inventions — devis personnalisé
 
-        // --- Rédaction de contrats ---
-        'contrats-standard' => 50000,
-        'contrats-complexe' => 150000,
-        'contrats-audit' => 0,          // sur devis personnalisé
+        // --- Rédaction de contrats : forfaits actes standards + complexes ---
+        'contrats-garantie-cautionnement' => 50000,
+        'contrats-mandat-procuration' => 50000,
+        'contrats-avenant' => 60000,
+        'contrats-nda' => 65000,
+        'contrats-travail' => 85000,
+        'contrats-prestation-simple' => 100000,
+        'contrats-cgv-cgu' => 135000,
+        'contrats-bail' => 150000,
+        'contrats-location-gerance' => 220000,
+        'contrats-sous-traitance' => 250000,
+        'contrats-informatique' => 300000,
+        'contrats-distribution-franchise' => 350000,
+        'contrats-cession-fonds' => 420000,
+        'contrats-partenariat-jv' => 450000,
+        'contrats-pacte-associes' => 500000,
+        // Audits de tiers — sur devis personnalisé.
+        'contrats-audit' => 0,
+        'contrats-audit-pi' => 0,
+        'contrats-audit-ohada' => 0,
+        'contrats-audit-social' => 0,
+        'contrats-audit-portfolio' => 0,
+        'contrats-audit-dd' => 0,
 
         // --- Alias legacy (compatibilité dossiers anciens uniquement) ---
         'national-basic' => 20000,
@@ -51,9 +74,16 @@ return [
         'international-basic' => 120000,
         'international-pro' => 200000,
         'fiscalite-starter' => 35000,
-        'fiscalite-pro' => 65000,
-        'fiscalite-premium' => 120000,
-        'fiscalite-corporate' => 200000,
+        'fiscalite-pro' => 50000,
+        'fiscalite-premium' => 75000,
+        'fiscalite-corporate' => 0,
+        'oapi-standard' => 200000,
+        'oapi-logo' => 350000,
+        'oapi-logiciel' => 360000,
+        'oapi-dessin' => 200000,
+        'oapi-brevet' => 0,
+        'contrats-standard' => 50000,
+        'contrats-complexe' => 150000,
         'contrats-premium' => 100000,
     ],
 

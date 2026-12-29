@@ -98,12 +98,20 @@ class SouscriptionController extends Controller
 
             // 1. Recalcule du prix côté serveur depuis le pack et la périodicité (source de vérité).
             // Le prix envoyé par le client est ignoré : seul le catalogue serveur fait foi.
+            // Grille officielle : libellés des 8 types de titres OAPI (+ alias legacy).
             $typeActifToPack = [
                 'Marque' => 'oapi-marque',
-                'Logo' => 'oapi-logo',
-                'Logiciel' => 'oapi-logiciel',
-                'Dessin et Modèle' => 'oapi-dessin',
-                'Brevet' => 'oapi-brevet',
+                'Logo' => 'oapi-marque',
+                'Nom commercial' => 'oapi-nom-commercial',
+                'Droit d\'auteur (logiciel & application)' => 'oapi-droits-auteur',
+                'Logiciel' => 'oapi-droits-auteur',
+                'Dessin et modèle esthétique' => 'oapi-dessins-modeles',
+                'Dessin et Modèle' => 'oapi-dessins-modeles',
+                'Modèle d\'utilité' => 'oapi-modele-utilite',
+                'Indication géographique' => 'oapi-indications-geographiques',
+                'Obtention végétale' => 'oapi-obtentions-vegetales',
+                'Invention (brevet)' => 'oapi-brevets',
+                'Brevet' => 'oapi-brevets',
             ];
             $input['pack'] = (string) ($input['pack'] ?? ($typeActifToPack[$input['typeActif'] ?? ''] ?? 'oapi-standard'));
             // Audit 2026-12-24 : normalisation AVANT calcul — le front peut
@@ -435,7 +443,12 @@ class SouscriptionController extends Controller
                         (string) $sub->pack,
                         strtolower(trim((string) ($sub->periode ?? 'mensuel')))
                     );
-                    FactureService::createForPayment($clientId, $prixOfficiel, $transactionId);
+                    // Grille officielle : la facture détaille honoraires /
+                    // frais administratifs (pack + détails du dossier).
+                    FactureService::createForPayment($clientId, $prixOfficiel, $transactionId, [
+                        'pack' => (string) $sub->pack,
+                        'form' => is_array($sub->details ?? null) ? $sub->details : [],
+                    ]);
                 } catch (\Exception $fe) {
                     report($fe);
                 }
