@@ -124,8 +124,13 @@ class SouscriptionNouveauFluxController extends Controller
             'flow_token' => $flowToken,
             'restoration_token' => $restorationToken,
             'restoration_expires_at' => now()->addDays(7),
-            'statut' => 'draft',
-            'current_step' => 'preview',
+            // BUG phase 2 (2026-12-30, revue préventive) : les 4 services SANS
+            // contrat (création, contrats, OAPI, conseil fiscal) n'ont PAS
+            // d'étape d'approbation — le dossier démarrait « draft » et les
+            // gardes de paiement (awaiting_payment) le refusaient à 400.
+            // Ces dossiers démarrent donc directement « en attente de paiement ».
+            'statut' => SouscriptionReceptionService::packSansContrat($input['pack']) ? 'awaiting_payment' : 'draft',
+            'current_step' => SouscriptionReceptionService::packSansContrat($input['pack']) ? 'pay' : 'preview',
             'pack' => $input['pack'],
             'prix' => $prix,
             'contrat_data' => $contratData,
@@ -659,7 +664,14 @@ class SouscriptionNouveauFluxController extends Controller
             return $forbidden;
         }
 
-        if ($draft->statut !== 'awaiting_payment') {
+        // Garde : le paiement n'est possible qu'après approbation du contrat
+        // (domiciliation). BUG phase 2 (2026-12-30) : pour les services SANS
+        // contrat, il n'existe aucune étape d'approbation — un dossier « draft »
+        // de ces services est légitimement payable (les nouveaux dossiers
+        // démarrent awaiting_payment, les anciens restaient bloqués « draft »).
+        $payable = $draft->statut === 'awaiting_payment'
+            || ($draft->statut === 'draft' && SouscriptionReceptionService::packSansContrat($draft->pack));
+        if (!$payable) {
             return response()->json(['error' => 'Le contrat doit être approuvé avant le paiement.'], 400);
         }
 
@@ -743,16 +755,51 @@ class SouscriptionNouveauFluxController extends Controller
         $transactionId = $payload['transaction_id'] ?? $payload['reference'] ?? null;
         $statut = $payload['statut'] ?? $payload['status'] ?? 'pending';
 
-        if (!$flowToken) {
-            return response()->json(['error' => 'flow_token manquant.'], 400);
+        $draft = null;
+        if ($flowToken) {
+            $draft = ContractDraft::where('flow_token', $flowToken)->first();
         }
 
-        $draft = ContractDraft::where('flow_token', $flowToken)->first();
+        // Repli (bug phase 2, 2026-12-30) : Campay ne connaît PAS le
+        // flow_token (jamais transmis lors de la collecte — seule la référence
+        // externe « DRAFT_{id}» l'est). Un webhook réel sans flow_token mais
+        // avec external_reference doit pouvoir apparier le dossier.
+        if (!$draft && empty($flowToken)) {
+            $externalRef = (string) ($payload['external_reference'] ?? $payload['externalReference'] ?? '');
+            if (preg_match('/^DRAFT_(\d+)$/', $externalRef, $m)) {
+                $draft = ContractDraft::find((int) $m[1]);
+            }
+        }
+
         if (!$draft) {
-            return response()->json(['error' => 'Dossier introuvable pour ce flow_token.'], 404);
+            return response()->json(['error' => empty($flowToken) && empty($payload['external_reference'] ?? null) ? 'flow_token manquant.' : 'Dossier introuvable.'], empty($flowToken) && empty($payload['external_reference'] ?? null) ? 400 : 404);
         }
 
         if ($statut === 'SUCCESSFUL' || $statut === 'recu' || $statut === 'paid') {
+            // Dossier déjà finalisé (webhook rejoué) ? → réponse idempotente.
+            $dejaComplete = $draft->statut === 'completed';
+            $sansContrat = !$dejaComplete && SouscriptionReceptionService::packSansContrat($draft->pack);
+
+            if ($sansContrat) {
+                // Services SANS contrat (création, contrats, OAPI, conseil fiscal
+                // — bug phase 2 2026-12-30) : aucune signature n'existe, la
+                // réception (dossier completed + abonnement actif + facture +
+                // e-mail + push) se fait ICI, à la confirmation du paiement.
+                // NOTE : c'est finaliserReceptionSansContrat qui fait passer le
+                // dossier en completed (sa garde d'idempotence l'exige).
+                $draft->update(['paiement_transaction_id' => $transactionId]);
+                try {
+                    $this->reception->finaliserReceptionSansContrat($draft->refresh(), 'campay');
+                } catch (\Throwable $e) {
+                    Log::warning('Réception (sans contrat) webhook non fatale : '.$e->getMessage());
+                }
+
+                return response()->json([
+                    'status' => 'completed',
+                    'message' => 'Paiement confirmé. Service activé.',
+                ]);
+            }
+
             $draft->update([
                 'statut' => 'completed',
                 'paiement_transaction_id' => $transactionId,

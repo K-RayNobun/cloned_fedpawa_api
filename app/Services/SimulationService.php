@@ -102,7 +102,17 @@ class SimulationService
         if (now()->lt($draft->simulation_payment_at)) {
             return false;
         }
-        if ($draft->statut !== 'awaiting_payment') {
+
+        // BUG phase 2 (2026-12-30) : les services SANS contrat n'ont pas de
+        // signature — un dossier « draft » de ces services (créé avant la
+        // correction du createDraft) reste légitimement payable, et la
+        // confirmation termine le dossier (completed + réception du service)
+        // au lieu de le laisser attendre une signature qui n'existe pas.
+        $sansContrat = SouscriptionReceptionService::packSansContrat($draft->pack);
+        $payable = $draft->statut === 'awaiting_payment'
+            || ($draft->statut === 'draft' && $sansContrat);
+
+        if (!$payable) {
             // Déjà confirmé (par le job ou un webhook réel) : purge la
             // programmation pour rester idempotent et ne rien rejouer.
             if (in_array($draft->statut, ['paid_awaiting_signature', 'completed'], true)) {
@@ -113,8 +123,46 @@ class SimulationService
         }
 
         $draft->update([
-            'statut' => 'paid_awaiting_signature',
             'simulation_payment_at' => null,
+        ]);
+
+        if ($sansContrat) {
+            // Réception immédiate (dossier completed + abonnement actif +
+            // facture + e-mail + push) — c'est finaliserReceptionSansContrat
+            // qui fait passer le statut en completed.
+            \App\Services\AuditLogger::log(
+                'CONTRACT_PAIEMENT_CONFIRME',
+                (int) $draft->client_id,
+                'client',
+                json_encode([
+                    'flow_token' => $draft->flow_token,
+                    'transaction_id' => $draft->paiement_transaction_id,
+                    'montant' => $draft->prix,
+                    'statut_final' => 'completed',
+                    'simulation' => true,
+                    'delai_secondes' => self::DELAI_PAIEMENT_SECONDES,
+                    'timestamp_utc' => now()->toIso8601String(),
+                ])
+            );
+
+            Log::info('SIMULATION_PAIEMENT_DETECTE_45S', [
+                'draft_id' => $draft->id,
+                'nouveau_statut' => 'completed',
+                'service' => SouscriptionReceptionService::serviceDepuisPack($draft->pack),
+            ]);
+
+            try {
+                app(SouscriptionReceptionService::class)
+                    ->finaliserReceptionSansContrat($draft->refresh(), 'simulation', true);
+            } catch (\Throwable $e) {
+                Log::warning('Simulation : réception (sans contrat) non fatale : '.$e->getMessage());
+            }
+
+            return true;
+        }
+
+        $draft->update([
+            'statut' => 'paid_awaiting_signature',
         ]);
 
         \App\Services\AuditLogger::log(

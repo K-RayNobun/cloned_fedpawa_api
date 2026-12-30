@@ -7,6 +7,7 @@ use App\Models\ContractDraft;
 use App\Models\Setting;
 use App\Services\AuditLogger;
 use App\Services\PushService;
+use App\Services\SouscriptionReceptionService;
 use App\Services\TranzakService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,6 +34,7 @@ class PaiementTranzakController extends Controller
     public function __construct(
         private TranzakService $tranzak,
         private PushService $push,
+        private SouscriptionReceptionService $reception,
     ) {}
 
     /** Le draft appartient-il au client connecté ? */
@@ -60,7 +62,12 @@ class PaiementTranzakController extends Controller
             return response()->json(['error' => 'Dossier introuvable.'], 404);
         }
 
-        if ($draft->statut !== 'awaiting_payment') {
+        // BUG phase 2 (2026-12-30) : les services SANS contrat n'ont pas
+        // d'étape d'approbation — un dossier « draft » de ces services est
+        // légitimement payable (cf. SouscriptionNouveauFluxController::pay).
+        $payable = $draft->statut === 'awaiting_payment'
+            || ($draft->statut === 'draft' && SouscriptionReceptionService::packSansContrat($draft->pack));
+        if (!$payable) {
             return response()->json(['error' => 'Le contrat doit être approuvé avant le paiement.'], 400);
         }
 
@@ -99,8 +106,12 @@ class PaiementTranzakController extends Controller
 
         // Retour : page de paiement du dossier (le token de restauration
         // permet de retrouver le contexte même depuis un autre navigateur).
+        // BUG phase 2 : sans le paramètre service, la page de retour tombait
+        // sur le tunnel DOMICILIATION par défaut (aperçu + signature) pour les
+        // 4 autres services — on propage le service réel du pack.
         $returnUrl = rtrim((string) config('app.url'), '/')
-            . '/souscription/signature-paiement?token=' . urlencode((string) $draft->restoration_token);
+            . '/souscription/signature-paiement?token=' . urlencode((string) $draft->restoration_token)
+            . '&service=' . urlencode(SouscriptionReceptionService::serviceDepuisPack($draft->pack));
 
         $payment = $this->tranzak->createPaymentRequest((float) $draft->prix, $description, $mchRef, $returnUrl);
         if (! $payment) {
@@ -167,7 +178,47 @@ class PaiementTranzakController extends Controller
 
         if ($statutTranzak === 'SUCCESSFUL') {
             // Dossier déjà avancé par un appel concurrent ? (idempotence)
-            if ($draft->statut === 'awaiting_payment') {
+            $payable = $draft->statut === 'awaiting_payment'
+                || ($draft->statut === 'draft' && SouscriptionReceptionService::packSansContrat($draft->pack));
+            if ($payable) {
+                $sansContrat = SouscriptionReceptionService::packSansContrat($draft->pack);
+
+                if ($sansContrat) {
+                    // Services SANS contrat (bug phase 2 2026-12-30) : aucune
+                    // signature n'existe — le paiement confirmé termine le
+                    // dossier. C'est finaliserReceptionSansContrat qui fait
+                    // passer le statut en completed (garde d'idempotence).
+                    $draft->update([
+                        'tranzak_status' => 'paye',
+                        'paiement_transaction_id' => $draft->paiement_transaction_id ?: ('TZK-' . $draft->tranzak_request_id),
+                    ]);
+                    try {
+                        AuditLogger::log(
+                            'CONTRACT_PAIEMENT_CONFIRME',
+                            (int) $draft->client_id,
+                            'client',
+                            json_encode([
+                                'flow_token' => $draft->flow_token,
+                                'transaction_id' => $draft->paiement_transaction_id,
+                                'montant' => $draft->prix,
+                                'statut_final' => 'completed',
+                                'mode' => 'tranzak',
+                                'timestamp_utc' => now()->toIso8601String(),
+                            ])
+                        );
+                    } catch (\Throwable $e) {
+                        // Audit non bloquant
+                    }
+
+                    try {
+                        $this->reception->finaliserReceptionSansContrat($draft->refresh(), 'tranzak');
+                    } catch (\Throwable $e) {
+                        Log::warning('Réception (sans contrat) Tranzak non fatale : ' . $e->getMessage());
+                    }
+
+                    return response()->json(['statut' => 'paye']);
+                }
+
                 $draft->update([
                     'statut' => 'paid_awaiting_signature',
                     'tranzak_status' => 'paye',

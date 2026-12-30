@@ -340,14 +340,38 @@ class PaiementVirementController extends Controller
         // le dossier — sans cela le draft restait « awaiting_payment », le
         // polling front ne voyait jamais paid_awaiting_signature et le client
         // était bloqué à l'étape paiement (parcours virement mort).
+        // BUG phase 2 (2026-12-30) : pour les services SANS contrat, le dossier
+        // peut être « draft » (anciens dossiers créés avant la correction) et
+        // il n'y a pas de signature — la validation admin termine le dossier
+        // et déclenche la réception du service.
         $draftIdDuPaiement = (int) ($paiement->draft_id ?? 0);
         if ($draftIdDuPaiement > 0) {
             $draftLie = ContractDraft::find($draftIdDuPaiement);
-            if ($draftLie && $draftLie->statut === 'awaiting_payment') {
-                $draftLie->update([
-                    'statut' => 'paid_awaiting_signature',
-                    'paiement_transaction_id' => $draftLie->paiement_transaction_id ?: ('VIR-'.$paiement->id),
-                ]);
+            $sansContrat = $draftLie && \App\Services\SouscriptionReceptionService::packSansContrat($draftLie->pack);
+            $avancable = $draftLie && (
+                $draftLie->statut === 'awaiting_payment'
+                || ($draftLie->statut === 'draft' && $sansContrat)
+            );
+            if ($avancable) {
+                if ($sansContrat) {
+                    // Pas de signature pour ces services : réception immédiate
+                    // (c'est finaliserReceptionSansContrat qui passe le dossier
+                    // en completed + abonnement actif + facture + e-mail).
+                    $draftLie->update([
+                        'paiement_transaction_id' => $draftLie->paiement_transaction_id ?: ('VIR-'.$paiement->id),
+                    ]);
+                    try {
+                        app(\App\Services\SouscriptionReceptionService::class)
+                            ->finaliserReceptionSansContrat($draftLie->refresh(), 'virement');
+                    } catch (\Throwable $e) {
+                        \Illuminate\Support\Facades\Log::warning('Réception (sans contrat) virement non fatale : '.$e->getMessage());
+                    }
+                } else {
+                    $draftLie->update([
+                        'statut' => 'paid_awaiting_signature',
+                        'paiement_transaction_id' => $draftLie->paiement_transaction_id ?: ('VIR-'.$paiement->id),
+                    ]);
+                }
 
                 try {
                     AuditLogger::log(
@@ -358,7 +382,7 @@ class PaiementVirementController extends Controller
                             'flow_token' => $draftLie->flow_token,
                             'transaction_id' => $draftLie->paiement_transaction_id,
                             'montant' => $draftLie->prix,
-                            'statut_final' => 'paid_awaiting_signature',
+                            'statut_final' => $sansContrat ? 'completed' : 'paid_awaiting_signature',
                             'mode' => 'virement',
                             'virement_id' => $id,
                             'timestamp_utc' => now()->toIso8601String(),

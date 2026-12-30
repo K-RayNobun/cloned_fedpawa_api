@@ -33,8 +33,10 @@ class PaymentLinkController extends Controller
             return response()->view('errors.payment-expired', [], 410);
         }
 
-        // Détecter si le paiement est déjà confirmé
-        $paymentConfirmed = $draft->statut === 'completed' || (bool) $draft->paiement_transaction_id;
+        // Détecter si le paiement est déjà CONFIRMÉ (bug phase 2 2026-12-30 :
+        // paiement_transaction_id est posé dès l'INITIATION, pas la
+        // confirmation — c'est le statut du dossier qui fait foi).
+        $paymentConfirmed = in_array($draft->statut, ['completed', 'paid_awaiting_signature', 'paid'], true);
         $paymentStepState = $paymentConfirmed ? 'sent' : 'idle';
 
         // Récupérer le prix : si le draft a prix = 0 mais qu'un pack est connu, on recalcule
@@ -66,7 +68,12 @@ class PaymentLinkController extends Controller
             return response()->json(['error' => 'Lien de paiement invalide ou expiré.'], 400);
         }
 
-        if ($draft->statut !== 'awaiting_payment') {
+        // BUG phase 2 (2026-12-30) : les services SANS contrat n'ont pas
+        // d'étape d'approbation — un dossier « draft » de ces services est
+        // légitimement payable.
+        $payable = $draft->statut === 'awaiting_payment'
+            || ($draft->statut === 'draft' && \App\Services\SouscriptionReceptionService::packSansContrat($draft->pack));
+        if (!$payable) {
             return response()->json(['error' => 'Le dossier n\'est pas en attente de paiement.'], 400);
         }
 
@@ -174,7 +181,7 @@ class PaymentLinkController extends Controller
                     'draft_id' => $draft->id,
                     'payment_token' => hash('sha256', (string) $data['token']),
                     'compte_attendu' => $draft->payer_email ?? $draft->signer_email,
-                    'deja_paye' => (bool) ($draft->statut === 'completed' || $draft->paiement_transaction_id),
+                    'deja_paye' => in_array($draft->statut, ['completed', 'paid_awaiting_signature', 'paid'], true),
                     'timestamp_utc' => now()->toIso8601String(),
                 ])
             );
@@ -194,6 +201,7 @@ class PaymentLinkController extends Controller
             'client_email' => (string) ($draft->payer_email ?? $draft->signer_email ?? ''),
             // Facture 2.B : pack réel du dossier + client/entreprise + état
             // de paiement (page dynamique de paiement, mandat phase 2).
+            // BUG phase 2 : initiation ≠ confirmation — statut uniquement.
             'pack' => $draft->pack,
             'client_nom' => $draft->contrat_data['nomComplet']
                 ?? $draft->contrat_data['representant']
@@ -202,9 +210,7 @@ class PaymentLinkController extends Controller
             'entreprise' => $draft->contrat_data['entreprise']
                 ?? $draft->contrat_data['denomination']
                 ?? '',
-            'deja_paye' => $draft->statut === 'completed'
-                || $draft->statut === 'paid_awaiting_signature'
-                || (bool) $draft->paiement_transaction_id,
+            'deja_paye' => in_array($draft->statut, ['completed', 'paid_awaiting_signature', 'paid'], true),
             'message' => 'Facture chargée.',
         ]);
     }
@@ -237,7 +243,7 @@ class PaymentLinkController extends Controller
             return response(['error' => 'Lien de paiement invalide.'], 404);
         }
 
-        $paymentConfirmed = $draft->statut === 'completed' || (bool) $draft->paiement_transaction_id;
+        $paymentConfirmed = in_array($draft->statut, ['completed', 'paid_awaiting_signature', 'paid'], true);
         if (!$paymentConfirmed) {
             return response(['error' => 'Paiement non confirmé.'], 400);
         }

@@ -70,26 +70,51 @@ class WebhookController extends Controller
             $statut = $data['status'] === 'SUCCESSFUL' ? 'recu' : 'echoue';
             DB::table('paiements')->where('transaction_id', $data['transaction_id'])->update(['statut' => $statut]);
 
-            // Mettre à jour le draft associé via le paiement_transaction_id
-            ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->update(['statut' => 'completed']);
+            // Mettre à jour le draft associé via le paiement_transaction_id.
+            // BUG phase 2 (2026-12-30) : les services SANS contrat (création,
+            // contrats, OAPI, conseil fiscal) n'ont pas de signature — leur
+            // réception (dossier completed + abonnement ACTIF + facture +
+            // e-mail) se fait ICI, à la confirmation du paiement. C'est
+            // finaliserReceptionSansContrat qui fait passer le statut en
+            // completed (sa garde d'idempotence l'exige) : on ne doit donc
+            // PAS écraser le statut au préalable.
+            $draftAssocie = ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->first();
+            $sansContrat = $draftAssocie
+                && \App\Services\SouscriptionReceptionService::packSansContrat($draftAssocie->pack);
+
+            if ($sansContrat) {
+                if ($draftAssocie->statut !== 'completed') {
+                    try {
+                        app(\App\Services\SouscriptionReceptionService::class)
+                            ->finaliserReceptionSansContrat($draftAssocie->refresh(), 'campay');
+                    } catch (\Throwable $re) {
+                        report($re);
+                    }
+                }
+            } else {
+                ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->update(['statut' => 'completed']);
+            }
 
             // W-10 : paiement recu -> créer la facture + activer l'abonnement en attente
             if ($statut === 'recu') {
                 $pay = DB::table('paiements')->where('transaction_id', $data['transaction_id'])->first();
                 if ($pay) {
                     $factureId = null;
-                    try {
-                        // Grille officielle : facture avec détail honoraires /
-                        // frais administratifs (pack du draft associé).
-                        $draftAssocie = ContractDraft::where('paiement_transaction_id', $data['transaction_id'])->first();
-                        $factureId = FactureService::createForPayment(
-                            (int) $pay->client_id,
-                            (float) $pay->montant,
-                            (string) $data['transaction_id'],
-                            $draftAssocie ? ['pack' => $draftAssocie->pack, 'draft' => $draftAssocie] : null,
-                        );
-                    } catch (\Exception $fe) {
-                        report($fe);
+                    if (!$sansContrat) {
+                        // Sans contrat : la facture est créée par la réception
+                        // ci-dessus (idempotente par transaction du dossier).
+                        try {
+                            // Grille officielle : facture avec détail honoraires /
+                            // frais administratifs (pack du draft associé).
+                            $factureId = FactureService::createForPayment(
+                                (int) $pay->client_id,
+                                (float) $pay->montant,
+                                (string) $data['transaction_id'],
+                                $draftAssocie ? ['pack' => $draftAssocie->pack, 'draft' => $draftAssocie] : null,
+                            );
+                        } catch (\Exception $fe) {
+                            report($fe);
+                        }
                     }
 
                     // Notifications catalogue (best-effort, jamais fatal au webhook)
