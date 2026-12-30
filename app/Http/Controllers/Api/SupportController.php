@@ -37,7 +37,7 @@ class SupportController extends Controller
             ->where('client_id', $clientId)
             ->orderByDesc('id')
             ->limit(50)
-            ->get(['id', 'sujet', 'message', 'statut', 'created_at', 'reponse', 'reponse_at'])
+            ->get(['id', 'sujet', 'type', 'message', 'statut', 'created_at', 'reponse', 'reponse_at'])
             ->map(fn ($r) => (array) $r)
             ->all();
 
@@ -56,6 +56,7 @@ class SupportController extends Controller
             $ticketId = DB::table('tickets_support')->insertGetId([
                 'client_id' => $clientId,
                 'sujet' => htmlspecialchars(trim($request->validated('sujet'))),
+                'type' => htmlspecialchars(trim((string) $request->validated('type')) ?: 'general'),
                 'message' => htmlspecialchars(trim($request->validated('message'))),
                 'statut' => 'open',
                 'created_at' => now()->format('Y-m-d H:i:s'),

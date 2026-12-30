@@ -18,7 +18,12 @@ class Setting extends Model
     protected $fillable = ['key', 'value'];
 
     /** Clés pilotées par le dashboard admin (allow-list). */
-    public const KEYS = ['email_verification_enabled', 'payment_link_email_enabled'];
+    public const KEYS = [
+        'email_verification_enabled',
+        'payment_link_email_enabled',
+        'show_fees_tables',
+        'bank_transfer_mode',
+    ];
 
     /** Lecture (cache 60 s, dégradation gracieuse si table absente). */
     public static function get(string $key, ?string $default = null): ?string
@@ -63,5 +68,27 @@ class Setting extends Model
     public static function paymentLinkEmailEnabled(): bool
     {
         return self::get('payment_link_email_enabled', '0') === '1';
+    }
+
+    /**
+     * Afficher les tableaux des frais administratifs sur les pages services
+     * (création, fiscalité, OAPI, contrats) ? (DÉFAUT : masqués — le client
+     * découvre ces frais lors de la facturation.)
+     */
+    public static function showFeesTables(): bool
+    {
+        return self::get('show_fees_tables', '0') === '1';
+    }
+
+    /**
+     * Mode de collecte du virement bancaire : 'manual' (virement vers le
+     * compte FEDPAWA + preuve validée par l'équipe — DÉFAUT) ou 'tranzak'
+     * (paiement bancaire en ligne via l'API Tranzak).
+     */
+    public static function bankTransferMode(): string
+    {
+        $mode = self::get('bank_transfer_mode', 'manual');
+
+        return $mode === 'tranzak' ? 'tranzak' : 'manual';
     }
 }

@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\SupportController;
 use App\Http\Controllers\Api\WebhookController;
 use App\Http\Controllers\Api\AdminMailController;
 use App\Http\Controllers\Api\PaiementVirementController;
+use App\Http\Controllers\Api\PaiementTranzakController;
 use App\Http\Controllers\Api\UserCategoryController;
 use App\Http\Controllers\Api\AdminPublicationController;
 use App\Http\Controllers\Api\PublicationController;
@@ -50,6 +51,10 @@ Route::prefix('v1')->group(function (): void {
         return response()->json([
             'email_verification_enabled' => \App\Models\Setting::emailVerificationEnabled(),
             'payment_link_email_enabled' => \App\Models\Setting::paymentLinkEmailEnabled(),
+            // Mandat v3 : affichage des tableaux de frais administratifs +
+            // mode de collecte du virement (Tranzak vs manuel).
+            'show_fees_tables' => \App\Models\Setting::showFeesTables(),
+            'bank_transfer_mode' => \App\Models\Setting::bankTransferMode(),
         ]);
     });
 
@@ -329,6 +334,10 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init']);
             Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve']);
             Route::get('/{draftId}/paiement-virement/status', [PaiementVirementController::class, 'status']);
+            // Paiement bancaire en ligne via l'API Tranzak — mode administrateur
+            // bank_transfer_mode = 'tranzak' (Paramètres) + clés TRANZAK_* (.env).
+            Route::post('/{draftId}/paiement-tranzak/init', [PaiementTranzakController::class, 'init']);
+            Route::get('/{draftId}/paiement-tranzak/status', [PaiementTranzakController::class, 'status']);
             Route::get('/{draftId}/resume', [SouscriptionNouveauFluxController::class, 'resumePayment']);
         });
     });

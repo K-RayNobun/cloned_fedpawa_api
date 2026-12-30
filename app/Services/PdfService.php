@@ -96,6 +96,9 @@ class PdfService
         $html = View::make('pdf.invoice', [
             'invoice_number' => $data['invoice_number'] ?? 'FAC-2026-001',
             'client_name' => $data['client_name'] ?? 'Client',
+            'client_email' => $data['client_email'] ?? '',
+            'client_phone' => $data['client_phone'] ?? '',
+            'client_address' => $data['client_address'] ?? '',
             'amount' => $data['amount'] ?? 50000,
             'service_label' => $data['service_label'] ?? 'Prestation & Services FEDPAWA Corporate Solutions',
             'honoraire_libelle' => $data['honoraire_libelle'] ?? 'Honoraires FEDPAWA',

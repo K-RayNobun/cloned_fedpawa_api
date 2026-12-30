@@ -16,6 +16,8 @@ class ContractDraft extends Model
         'session_id', 'paiement_transaction_id', 'otp_verified_at',
         'restoration_token', 'restoration_expires_at',
         'payment_email', 'payment_token', 'payment_expires_at',
+        // Paiement bancaire en ligne Tranzak (request/details — PaiementTranzakController)
+        'tranzak_request_id', 'tranzak_mch_ref', 'tranzak_status',
         // Événements simulés de recette (SimulationService) : sans ces clés,
         // la programmation des délais 45 s / 30 s était silencieusement
         // ignorée (mass assignment).

@@ -9,6 +9,10 @@
         th { background-color: #f8f9fa; color: #333; }
         .montant { text-align: right; }
         .total { text-align: right; font-size: 14px; font-weight: bold; margin-top: 20px; }
+        .parties { width: 100%; margin-top: 14px; }
+        .party { width: 48%; display: inline-block; vertical-align: top; }
+        .party h3 { font-size: 12px; color: #15294D; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 6px; border-bottom: 1px solid #15294D; padding-bottom: 3px; }
+        .party p { font-size: 11px; color: #444; margin: 0 0 2px; line-height: 1.6; }
         .note { font-size: 10px; color: #555; line-height: 1.6; margin-top: 14px; }
         .admin { background-color: #fdf8ec; }
     </style>
@@ -26,7 +30,22 @@
     <h1>FACTURE / REÇU DE PAIEMENT</h1>
     <p><strong>Facture N° :</strong> {{ $invoice_number ?? 'FAC-2026-001' }}</p>
     <p><strong>Date :</strong> {{ now()->format('d/m/Y') }}</p>
-    <p><strong>Client :</strong> {{ $client_name }}</p>
+
+    <div class="parties">
+        <div class="party">
+            <h3>Facturé à</h3>
+            <p><strong>{{ $client_name }}</strong></p>
+            @if (!empty($client_phone))
+            <p>Tél. : {{ $client_phone }}</p>
+            @endif
+            @if (!empty($client_email))
+            <p>E-mail : {{ $client_email }}</p>
+            @endif
+            @if (!empty($client_address))
+            <p>Adresse : {{ $client_address }}</p>
+            @endif
+        </div>
+    </div>
 
     <h2>HONORAIRES FEDPAWA — payés en ligne</h2>
     <table>

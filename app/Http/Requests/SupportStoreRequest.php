@@ -21,6 +21,9 @@ class SupportStoreRequest extends FormRequest
         return [
             'sujet' => ['required', 'string', 'max:150'],
             'message' => ['required', 'string', 'max:5000'],
+            // Type de demande (catégorisation pour le suivi support) :
+            // renseignement, assistance, facturation, devis, reclamation, autre.
+            'type' => ['nullable', 'string', 'max:40'],
         ];
     }
 

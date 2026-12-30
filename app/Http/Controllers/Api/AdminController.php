@@ -464,6 +464,8 @@ class AdminController extends Controller
         return response()->json([
             'email_verification_enabled' => Setting::emailVerificationEnabled(),
             'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
+            'show_fees_tables' => Setting::showFeesTables(),
+            'bank_transfer_mode' => Setting::bankTransferMode(),
         ]);
     }
 
@@ -475,6 +477,8 @@ class AdminController extends Controller
         $data = $request->validate([
             'email_verification_enabled' => ['nullable', 'boolean'],
             'payment_link_email_enabled' => ['nullable', 'boolean'],
+            'show_fees_tables' => ['nullable', 'boolean'],
+            'bank_transfer_mode' => ['nullable', 'string', 'in:manual,tranzak'],
         ]);
         $changes = [];
 
@@ -485,6 +489,14 @@ class AdminController extends Controller
         if (array_key_exists('payment_link_email_enabled', $data)) {
             Setting::put('payment_link_email_enabled', $data['payment_link_email_enabled'] ? '1' : '0');
             $changes[] = 'payment_link_email_enabled = '.($data['payment_link_email_enabled'] ? '1' : '0');
+        }
+        if (array_key_exists('show_fees_tables', $data)) {
+            Setting::put('show_fees_tables', $data['show_fees_tables'] ? '1' : '0');
+            $changes[] = 'show_fees_tables = '.($data['show_fees_tables'] ? '1' : '0');
+        }
+        if (array_key_exists('bank_transfer_mode', $data)) {
+            Setting::put('bank_transfer_mode', (string) $data['bank_transfer_mode']);
+            $changes[] = 'bank_transfer_mode = '.((string) $data['bank_transfer_mode']);
         }
         if ($changes === []) {
             return response()->json(['error' => 'Aucun paramètre fourni.'], 422);
@@ -500,6 +512,8 @@ class AdminController extends Controller
         return response()->json([
             'message' => 'Paramètres enregistrés.',
             'email_verification_enabled' => Setting::emailVerificationEnabled(),
+            'show_fees_tables' => Setting::showFeesTables(),
+            'bank_transfer_mode' => Setting::bankTransferMode(),
             'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
         ]);
     }

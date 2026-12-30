@@ -80,9 +80,6 @@ class SouscriptionController extends Controller
     {
         $user = $request->user();
         $input = $request->all();
-        error_log('DEBUG_ALL_INPUT: ' . print_r($input, true));
-        error_log('DEBUG_INPUT: ' . json_encode($input));
-        \Log::info('Souscription process input: ' . json_encode($input));
 
         try {
             // Lane #4 : le client connecté prime — on rattache la souscription à son compte
@@ -203,7 +200,8 @@ class SouscriptionController extends Controller
             ];
             return response()->json($payload);
         } catch (\Throwable $e) {
-            error_log('DEBUG_SOUSCRIPTION_ERREUR_FATALE: ' . get_class($e) . ' - ' . $e->getMessage() . ' - File: ' . $e->getFile() . ':' . $e->getLine());
+            report($e);
+
             return response()->json(['error' => 'Erreur serveur: ' . $e->getMessage()], 500);
         }
     }
@@ -214,8 +212,6 @@ class SouscriptionController extends Controller
         $user = $request->user();
         try {
             $input = $request->all();
-        error_log('DEBUG_ALL_INPUT: ' . print_r($input, true));
-        error_log('DEBUG_INPUT: ' . json_encode($input));
             $clientId = (int) $input['client_id'];
 
             // Vérifier que l'abonnement appartient bien à ce client

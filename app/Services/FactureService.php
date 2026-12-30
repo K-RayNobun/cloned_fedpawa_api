@@ -48,11 +48,44 @@ class FactureService
 
         // L019: générer le PDF AVANT l'insertion pour ne jamais laisser une facture sans lien_pdf
         $client = DB::table('clients')->where('id', $clientId)->first();
+        // Coordonnées saisies dans le formulaire de souscription : le dernier
+        // draft du client porte les valeurs les plus fraîches (téléphone,
+        // adresse, e-mail) — on complète la fiche clients si elle est vide.
+        $draftData = null;
+        try {
+            $draft = DB::table('contract_drafts')->where('client_id', $clientId)
+                ->orderByDesc('id')->first();
+            if ($draft && $draft->contrat_data) {
+                $decoded = json_decode((string) $draft->contrat_data, true);
+                if (is_array($decoded)) {
+                    $draftData = $decoded;
+                }
+            }
+        } catch (\Throwable $e) {
+            // champ JSON invalide : ignorer
+        }
+        $clientEmail = trim((string) ($client->email ?? '')) ?: trim((string) ($draftData['email'] ?? ''));
+        $clientPhone = trim((string) ($client->telephone ?? '')) ?: trim((string) ($draftData['telephone'] ?? ''));
+        $clientAddress = trim((string) ($client->adresse ?? ''));
+        if ($clientAddress === '') {
+            $ville = trim((string) ($draftData['ville'] ?? ''));
+            $pays = trim((string) ($draftData['pays'] ?? ''));
+            $clientAddress = trim((string) ($draftData['adresse'] ?? ''));
+            if ($ville !== '' && ! str_contains($clientAddress, $ville)) {
+                $clientAddress = trim($clientAddress . ($clientAddress ? ', ' : '') . $ville);
+            }
+            if ($pays !== '' && $clientAddress !== '' && ! str_contains($clientAddress, $pays)) {
+                $clientAddress .= ', ' . $pays;
+            }
+        }
         $pdfContent = null;
         try {
             $pdf = (new PdfService)->generateInvoice([
                 'invoice_number' => $numero,
                 'client_name' => $client->nom ?? 'Client',
+                'client_email' => $clientEmail,
+                'client_phone' => $clientPhone,
+                'client_address' => $clientAddress,
                 'amount' => (float) $montant,
                 'service_label' => $detail['service_label'] ?? null,
                 'honoraire_libelle' => $detail['honoraire_libelle'] ?? null,
