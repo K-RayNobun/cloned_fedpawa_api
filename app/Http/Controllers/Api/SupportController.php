@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SupportReplyRequest;
 use App\Http\Requests\SupportStoreRequest;
 use App\Models\Client;
 use App\Services\NotificationService;
+use App\Services\TicketThreadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +27,12 @@ class SupportController extends Controller
 {
     public function __construct(private NotificationService $notifier) {}
 
-    /** GET /api/v1/support/tickets */
+    /** GET /api/v1/support/tickets
+     *
+     * Chaque ticket embarque son fil de discussion (clé « messages ») :
+     * les réponses admin ET client, ordonnées, avec in_reply_to_id —
+     * le front affiche, avant chaque réponse, le message auquel elle répond.
+     */
     public function myTickets(Request $request): JsonResponse
     {
         $clientId = $this->clientId($request);
@@ -41,7 +48,78 @@ class SupportController extends Controller
             ->map(fn ($r) => (array) $r)
             ->all();
 
-        return response()->json(['tickets' => $tickets]);
+        // Fil de discussion par ticket (une seule requête pour les 50).
+        $byId = [];
+        foreach ($tickets as $t) {
+            $t['messages'] = [];
+            $byId[(int) $t['id']] = $t;
+        }
+        TicketThreadService::attachThreads($byId);
+
+        return response()->json(['tickets' => array_values($byId)]);
+    }
+
+    /** POST /api/v1/support/reply — le client répond dans le fil d'un de ses tickets.
+     *
+     * in_reply_to_id (optionnel) = identifiant du message du fil auquel le
+     * client répond ; null = réponse au message initial (le ticket lui-même).
+     */
+    public function reply(SupportReplyRequest $request): JsonResponse
+    {
+        $clientId = $this->clientId($request);
+        if ($clientId === null) {
+            return response()->json(['error' => 'Non autorisé'], 401);
+        }
+
+        $ticketId = (int) $request->validated('ticket_id');
+
+        // IDOR : le ticket doit appartenir au client connecté.
+        $ticket = DB::table('tickets_support')
+            ->where('id', $ticketId)
+            ->where('client_id', $clientId)
+            ->first();
+        if (! $ticket) {
+            return response()->json(['error' => 'Ticket introuvable'], 404);
+        }
+
+        // La référence doit désigner un message de CE fil.
+        TicketThreadService::assertInReplyTo(
+            $request->validated('in_reply_to_id') !== null ? (int) $request->validated('in_reply_to_id') : null,
+            $ticketId
+        );
+
+        try {
+            $messageId = TicketThreadService::addReply(
+                $ticketId,
+                'client',
+                $clientId,
+                (string) $request->validated('content'),
+                $request->validated('in_reply_to_id') !== null ? (int) $request->validated('in_reply_to_id') : null,
+            );
+
+            // Alerte e-mail à l'administration (best-effort, jamais fatal).
+            try {
+                \Illuminate\Support\Facades\Mail::raw(
+                    'Le client a répondu au ticket de support #'.$ticketId.' — sujet : '.$ticket->sujet.'.',
+                    function ($message) use ($ticketId) {
+                        $message->to(config('mail.from.address', 'contact@fedpawa.com'))
+                            ->subject('Réponse client au ticket de support #'.$ticketId.' — FEDPAWA');
+                    }
+                );
+            } catch (\Throwable $mailEx) {
+                Log::warning('Alerte admin réponse client ticket échouée : '.$mailEx->getMessage());
+            }
+
+            return response()->json([
+                'message' => 'Réponse envoyée',
+                'ticket_id' => $ticketId,
+                'message_id' => $messageId,
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['error' => 'Erreur interne'], 500);
+        }
     }
 
     /** POST /api/v1/support */

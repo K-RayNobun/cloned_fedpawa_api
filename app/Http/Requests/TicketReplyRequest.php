@@ -13,6 +13,10 @@ class TicketReplyRequest extends ApiFormRequest
         return [
             'ticket_id' => ['required', 'integer', 'min:1'],
             'reponse' => ['required', 'string', 'max:5000'],
+            // Mandat 2026-12-31 : message du fil auquel la réponse admin
+            // répond (null = message initial du ticket). La garde
+            // d'appartenance (même ticket) est vérifiée au contrôleur.
+            'in_reply_to_id' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
@@ -22,6 +26,7 @@ class TicketReplyRequest extends ApiFormRequest
             'ticket_id.required' => 'Champs requis',
             'reponse.required' => 'Champs requis',
             'reponse.max' => 'Réponse trop longue (max 5000)',
+            'in_reply_to_id.*' => 'Message de référence invalide',
         ];
     }
 }

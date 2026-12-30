@@ -181,6 +181,9 @@ Route::prefix('v1')->group(function (): void {
         // Support : création + listing (50 derniers)
         Route::post('/support', [SupportController::class, 'store']);
         Route::get('/support/tickets', [SupportController::class, 'myTickets']);
+        // Mandat 2026-12-31 : le client répond dans le fil d'un de ses
+        // tickets (in_reply_to_id = message du fil auquel il répond).
+        Route::post('/support/reply', [SupportController::class, 'reply']);
 
         // Messagerie interne client<->admin
         Route::get('/mail/thread', [MailController::class, 'thread']);

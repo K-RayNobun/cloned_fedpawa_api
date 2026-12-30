@@ -18,6 +18,7 @@ use App\Services\AuditLogger;
 use App\Services\LoginThrottleService;
 use App\Services\OtpService;
 use App\Services\PushService;
+use App\Services\TicketThreadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -94,6 +95,18 @@ class AdminController extends Controller
                 ->join('clients as c', 'c.id', '=', 't.client_id')
                 ->orderByDesc('t.created_at')
                 ->paginate(25, ['t.*', 'c.nom as client_nom']);
+
+            // Mandat 2026-12-31 : fil de discussion attaché à chaque ticket
+            // de la page (clé « messages », réponses admin/client ordonnées,
+            // in_reply_to_id = message auquel chaque réponse répond).
+            $ticketsById = [];
+            foreach ($tickets->getCollection() as $t) {
+                $t = (array) $t;
+                $t['messages'] = [];
+                $ticketsById[(int) $t['id']] = $t;
+            }
+            TicketThreadService::attachThreads($ticketsById);
+            $tickets->setCollection(collect(array_values($ticketsById)));
 
             $messages = DB::table('internal_messages as m')
                 ->leftJoin('clients as c', 'c.id', '=', 'm.sender_id')
@@ -392,12 +405,27 @@ class AdminController extends Controller
 
     // =========================================================
     // POST /api/v1/admin/ticket/reply — réponse admin au ticket (W-13)
+    // Mandat 2026-12-31 : la réponse rejoint AUSSI le fil de discussion
+    // (ticket_messages) avec in_reply_to_id — le message du fil auquel
+    // l'admin répond (null = message initial du ticket). La mise à jour
+    // legacy reponse/reponse_at/statut est conservée (affichages et
+    // e-mails existants inchangés).
     // =========================================================
     public function ticketReply(TicketReplyRequest $request): JsonResponse
     {
         try {
             $ticketId = (int) $request->validated('ticket_id');
             $reponse = trim((string) $request->validated('reponse'));
+            $inReplyTo = $request->validated('in_reply_to_id');
+            $inReplyTo = ($inReplyTo !== null && $inReplyTo !== '') ? (int) $inReplyTo : null;
+
+            $ticket = DB::table('tickets_support')->where('id', $ticketId)->first();
+            if (! $ticket) {
+                return response()->json(['error' => 'Ticket introuvable'], 404);
+            }
+
+            // La référence doit désigner un message de CE fil.
+            TicketThreadService::assertInReplyTo($inReplyTo, $ticketId);
 
             $updated = DB::table('tickets_support')->where('id', $ticketId)->update([
                 'reponse' => $reponse,
@@ -409,9 +437,18 @@ class AdminController extends Controller
                 return response()->json(['error' => 'Ticket introuvable'], 404);
             }
 
+            // Fil de discussion : la réponse admin est rattachée au
+            // message auquel elle répond (citation visible des deux côtés).
+            TicketThreadService::addReply(
+                $ticketId,
+                'admin',
+                $this->adminId($request),
+                $reponse,
+                $inReplyTo,
+            );
+
             // Notification catalogue : ticket_reponse (best-effort, jamais fatal)
-            $ticket = DB::table('tickets_support')->where('id', $ticketId)->first();
-            if ($ticket && $ticket->client_id) {
+            if ($ticket->client_id) {
                 $this->push->notifyEvent(
                     (int) $ticket->client_id,
                     'ticket_reponse',

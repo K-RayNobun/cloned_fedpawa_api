@@ -31,10 +31,42 @@ class AdminMailController extends Controller
 {
     public function __construct(private NotificationService $notifier) {}
 
+    // =========================================================
+    // Comptes d'expédition (mandat 2026-12-31) : l'administrateur peut
+    // basculer sa boîte entre le compte Administrateur (1) et le compte
+    // Support (2) — réception, envoi, réponses et « envoyés » suivent
+    // le compte actif.
+    // =========================================================
+
+    /** Adresse + nom d'expédition d'un compte (1 = admin, 2 = support). */
+    public static function adresseCompte(int $compte): array
+    {
+        if ($compte === 2) {
+            return [
+                'adresse' => (string) config('mail.compte_support.address', 'support@fedpawa.com'),
+                'nom' => (string) config('mail.compte_support.name', 'FEDPAWA Support'),
+            ];
+        }
+
+        return [
+            'adresse' => (string) config('mail.from.address', 'contact@fedpawa.com'),
+            'nom' => (string) config('mail.from.name', 'FEDPAWA'),
+        ];
+    }
+
+    /** Liste descriptif des deux comptes (badge + sélecteur front). */
+    public static function listeComptes(): array
+    {
+        return [
+            ['id' => 1, 'role' => 'admin', 'label' => 'Administrateur', 'adresse' => self::adresseCompte(1)['adresse']],
+            ['id' => 2, 'role' => 'support', 'label' => 'Support', 'adresse' => self::adresseCompte(2)['adresse']],
+        ];
+    }
+
     /**
      * GET /api/v1/admin/mails/provider — fournisseur d'envoi actif
-     * (bascule Resend / Private Email via mail.env MAIL_MAILER).
-     * Utilisé par l'UI admin pour afficher le badge du fournisseur.
+     * (bascule Resend / Private Email via mail.env MAIL_MAILER)
+     * + les deux comptes d'expédition de la boîte (admin / support).
      */
     public function provider(): JsonResponse
     {
@@ -43,6 +75,7 @@ class AdminMailController extends Controller
             'from' => (string) config('mail.from.address'),
             'from_name' => (string) config('mail.from.name'),
             'resend_actif' => (string) config('mail.default') === 'resend',
+            'comptes' => self::listeComptes(),
         ]);
     }
     /** Ressource liste (sans les gros corps). */
@@ -62,7 +95,11 @@ class AdminMailController extends Controller
         ];
     }
 
-    /** GET /api/v1/admin/mails — liste antichronologique paginée + filtres. */
+    /** GET /api/v1/admin/mails — liste antichronologique paginée + filtres.
+     *
+     * ?compte=1|2 : mails reçus du compte choisi (imap_account). Le compte
+     * administrateur inclut aussi les mails importés sans compte IMAP
+     * (webhook Resend, historiques). */
     public function index(Request $request): JsonResponse
     {
         $request->validate([
@@ -70,6 +107,7 @@ class AdminMailController extends Controller
             'recherche' => ['nullable', 'string', 'max:200'],
             'page' => ['nullable', 'integer', 'min:1'],
             'par_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'compte' => ['nullable', 'integer', 'in:1,2'],
         ]);
 
         $query = MailRecu::orderByDesc('recu_le')->orderByDesc('id');
@@ -81,6 +119,19 @@ class AdminMailController extends Controller
                 $q->where('expediteur', 'like', '%'.$recherche.'%')
                     ->orWhere('sujet', 'like', '%'.$recherche.'%');
             });
+        }
+        // Mandat 2026-12-31 : boîte par compte — le compte 2 (support)
+        // ne voit que ses mails IMAP ; le compte 1 (admin) garde aussi
+        // les mails importés historiques (sans imap_account).
+        if ($request->has('compte') && $request->query('compte') !== null && $request->query('compte') !== '') {
+            $compte = (int) $request->query('compte');
+            if ($compte === 2) {
+                $query->where('imap_account', 2);
+            } else {
+                $query->where(function ($q) {
+                    $q->where('imap_account', 1)->orWhereNull('imap_account');
+                });
+            }
         }
 
         $parPage = (int) $request->query('par_page', 20);
@@ -97,12 +148,32 @@ class AdminMailController extends Controller
         ]);
     }
 
-    /** GET /api/v1/admin/mails/count — badge {total, non_lus}. */
-    public function count(): JsonResponse
+    /** GET /api/v1/admin/mails/count — badge {total, non_lus} du compte actif. */
+    public function count(Request $request): JsonResponse
     {
+        $request->validate([
+            'compte' => ['nullable', 'integer', 'in:1,2'],
+        ]);
+
+        $qTotal = MailRecu::query();
+        $qNonLus = MailRecu::where('lu', false);
+        if ($request->query('compte') !== null && $request->query('compte') !== '') {
+            if ((int) $request->query('compte') === 2) {
+                $qTotal->where('imap_account', 2);
+                $qNonLus->where('imap_account', 2);
+            } else {
+                $qTotal->where(function ($q) {
+                    $q->where('imap_account', 1)->orWhereNull('imap_account');
+                });
+                $qNonLus->where(function ($q) {
+                    $q->where('imap_account', 1)->orWhereNull('imap_account');
+                });
+            }
+        }
+
         return response()->json([
-            'total' => MailRecu::count(),
-            'non_lus' => MailRecu::where('lu', false)->count(),
+            'total' => (clone $qTotal)->count(),
+            'non_lus' => $qNonLus->count(),
         ]);
     }
 
@@ -146,10 +217,24 @@ class AdminMailController extends Controller
         return response()->json(['mail' => $this->resourceResume($mail)]);
     }
 
-    /** POST /api/v1/admin/mails/tout-lu — tout marquer comme lu. */
-    public function toutLu(): JsonResponse
+    /** POST /api/v1/admin/mails/tout-lu — tout marquer comme lu (compte actif). */
+    public function toutLu(Request $request): JsonResponse
     {
-        $n = MailRecu::where('lu', false)->update(['lu' => true]);
+        $request->validate([
+            'compte' => ['nullable', 'integer', 'in:1,2'],
+        ]);
+
+        $q = MailRecu::where('lu', false);
+        if ($request->query('compte') !== null && $request->query('compte') !== '') {
+            if ((int) $request->query('compte') === 2) {
+                $q->where('imap_account', 2);
+            } else {
+                $q->where(function ($qq) {
+                    $qq->where('imap_account', 1)->orWhereNull('imap_account');
+                });
+            }
+        }
+        $n = $q->update(['lu' => true]);
 
         return response()->json(['marques_lus' => $n]);
     }
@@ -304,7 +389,11 @@ class AdminMailController extends Controller
         ))));
     }
 
-    /** POST /api/v1/admin/mails — envoyer un nouveau mail (admin). */
+    /** POST /api/v1/admin/mails — envoyer un nouveau mail (admin).
+     *
+     * « compte » (1 = administrateur, 2 = support, défaut 1) : l'e-mail
+     * part de l'adresse du compte choisi — l'admin peut écrire depuis le
+     * compte support sans quitter sa session (mandat 2026-12-31). */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -319,6 +408,7 @@ class AdminMailController extends Controller
             'corps_texte' => ['nullable', 'string'],
             'pieces_jointes' => ['nullable', 'array'],
             'pieces_jointes.*' => ['string', 'max:500'],
+            'compte' => ['nullable', 'integer', 'in:1,2'],
         ]);
 
         // Résolution des destinataires : segment > liste > e-mail unique.
@@ -340,14 +430,18 @@ class AdminMailController extends Controller
 
         $destinatairePrincipal = $emails[0];
 
-        $expediteur = config('mail.from.address', 'contact@fedpawa.com');
-        $nomExpediteur = config('mail.from.name', 'FEDPAWA');
+        // Compte d'expédition : administrateur (défaut) ou support.
+        $compte = (int) ($validated['compte'] ?? 1) === 2 ? 2 : 1;
+        $exp = self::adresseCompte($compte);
+        $expediteur = $exp['adresse'];
+        $nomExpediteur = $exp['nom'];
 
         // Un enregistrement MailEnvoye par destinataire (traçabilité),
         // UN SEUL envoi groupé (->to(array)) via le mailer actif
         // (Resend API ou SMTP Private Email selon MAIL_MAILER).
         $mailsEnvoyes = collect($emails)->map(fn ($email) => MailEnvoye::create([
             'expediteur' => $expediteur,
+            'compte' => $compte,
             'destinataire' => $email,
             'copie' => $validated['copie'] ?? [],
             'sujet' => $validated['sujet'],
@@ -364,7 +458,7 @@ class AdminMailController extends Controller
 
             Mail::to($emails)
                 ->cc($validated['copie'] ?? [])
-                ->send(new EventMail(
+                ->send((new EventMail(
                     'admin_courrier_sortant',
                     $sujetComplet,
                     'emails.admin_courrier_sortant',
@@ -378,7 +472,7 @@ class AdminMailController extends Controller
                         'date_envoi' => now()->format('d/m/Y H:i'),
                         'lien_espace_client' => config('app.url', 'https://www.fedpawa.com').'/admin/mails',
                     ]
-                ));
+                ))->from($expediteur, $nomExpediteur));
 
             $mailsEnvoyes->each->update(['statut' => 'envoye', 'envoye_le' => now()]);
 
@@ -434,7 +528,10 @@ class AdminMailController extends Controller
         ], 201);
     }
 
-    /** POST /api/v1/admin/mails/{id}/replier — répondre à un mail reçu. */
+    /** POST /api/v1/admin/mails/{id}/replier — répondre à un mail reçu.
+     *
+     * « compte » (1 = administrateur, 2 = support, défaut 1) : la réponse
+     * part de l'adresse du compte choisi (mandat 2026-12-31). */
     public function reply(Request $request, int $id): JsonResponse
     {
         $request->validate([
@@ -443,6 +540,7 @@ class AdminMailController extends Controller
             'sujet' => ['sometimes', 'string', 'max:255'],
             'pieces_jointes' => ['nullable', 'array'],
             'pieces_jointes.*' => ['string', 'max:500'],
+            'compte' => ['nullable', 'integer', 'in:1,2'],
         ]);
 
         $mailRecu = MailRecu::find($id);
@@ -450,7 +548,11 @@ class AdminMailController extends Controller
             return response()->json(['error' => 'Mail introuvable'], 404);
         }
 
-        $expediteur = config('mail.from.address', 'contact@fedpawa.com');
+        // Compte d'expédition : administrateur (défaut) ou support.
+        $compte = $request->integer('compte', 1) === 2 ? 2 : 1;
+        $exp = self::adresseCompte($compte);
+        $expediteur = $exp['adresse'];
+        $nomExpediteur = $exp['nom'];
         $sujetReponse = $request->string('sujet')
             ?? ('Re: '.$mailRecu->sujet);
 
@@ -462,6 +564,7 @@ class AdminMailController extends Controller
 
         $mailEnvoye = MailEnvoye::create([
             'expediteur' => $expediteur,
+            'compte' => $compte,
             'destinataire' => $destinataire,
             'copie' => [],
             'sujet' => $sujetReponse,
@@ -476,12 +579,13 @@ class AdminMailController extends Controller
             $texte = $request->string('corps_texte') ?? strip_tags($request->string('corps_html') ?? '');
 
             Mail::to($destinataire)
-                ->send(new EventMail(
+                ->send((new EventMail(
                     'admin_reponse_courrier',
                     $sujetReponse,
                     'emails.admin_reponse_courrier',
                     [
                         'expediteur' => $expediteur,
+                        'nom_expediteur' => $nomExpediteur,
                         'destinataire' => $destinataire,
                         'sujet_original' => $mailRecu->sujet,
                         'sujet' => $sujetReponse,
@@ -491,7 +595,7 @@ class AdminMailController extends Controller
                         'date_envoi' => now()->format('d/m/Y H:i'),
                         'lien_espace_client' => config('app.url', 'https://www.fedpawa.com').'/admin/mails',
                     ]
-                ));
+                ))->from($expediteur, $nomExpediteur));
 
             $mailEnvoye->update([
                 'statut' => 'envoye',
@@ -525,7 +629,11 @@ class AdminMailController extends Controller
         }
     }
 
-    /** GET /api/v1/admin/mails/envoyes — liste des e-mails envoyés par l'admin. */
+    /** GET /api/v1/admin/mails/envoyes — e-mails envoyés par l'admin.
+     *
+     * ?compte=1|2 : envois du compte choisi (mandat 2026-12-31). Les
+     * enregistrements antérieurs (sans colonne compte) appartiennent au
+     * compte 1 (administrateur) par défaut SQL. */
     public function envoyes(Request $request): JsonResponse
     {
         $request->validate([
@@ -533,6 +641,7 @@ class AdminMailController extends Controller
             'par_page' => ['nullable', 'integer', 'min:1', 'max:50'],
             'recherche' => ['nullable', 'string', 'max:200'],
             'statut' => ['nullable', 'string', 'in:en_attente,envoye,echec'],
+            'compte' => ['nullable', 'integer', 'in:1,2'],
         ]);
 
         $query = MailEnvoye::orderByDesc('created_at');
@@ -545,6 +654,9 @@ class AdminMailController extends Controller
         if ($statut = $request->query('statut')) {
             $query->where('statut', $statut);
         }
+        if ($request->query('compte') !== null && $request->query('compte') !== '') {
+            $query->where('compte', (int) $request->query('compte'));
+        }
 
         $parPage = (int) $request->query('par_page', 20);
         $paginator = $query->paginate($parPage, ['*'], 'page', max(1, (int) $request->query('page', 1)));
@@ -554,6 +666,7 @@ class AdminMailController extends Controller
                 return [
                     'id' => $m->id,
                     'expediteur' => $m->expediteur,
+                    'compte' => (int) ($m->compte ?? 1),
                     'destinataire' => $m->destinataire,
                     'copie' => $m->copie,
                     'sujet' => $m->sujet,

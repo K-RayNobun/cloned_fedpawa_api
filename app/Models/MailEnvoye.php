@@ -16,6 +16,7 @@ class MailEnvoye extends Model
 
     protected $fillable = [
         'expediteur',
+        'compte',
         'destinataire',
         'copie',
         'sujet',
@@ -34,6 +35,7 @@ class MailEnvoye extends Model
         'pieces_jointes' => 'array',
         'envoye_le' => 'datetime',
         'statut' => 'string',
+        'compte' => 'integer',
     ];
 
     /**

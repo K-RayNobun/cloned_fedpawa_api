@@ -147,6 +147,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Comptes d'expédition de la boîte mail admin (mandat 2026-12-31)
+    |--------------------------------------------------------------------------
+    |
+    | La boîte /admin/mails permet de basculer entre deux comptes :
+    |   1 = Administrateur (adresse From globale, contact@fedpawa.com) ;
+    |   2 = Support (adresse dédiée, support@fedpawa.com par défaut).
+    | L'IMAP (compte 1 / 2, ImapMailService) et l'envoi partent du compte
+    | choisi ; les mails envoyés sont tracés avec la colonne « compte ».
+    |
+    */
+
+    'compte_support' => [
+        'address' => env('MAIL_SUPPORT_ADDRESS', 'support@fedpawa.com'),
+        'name' => env('MAIL_SUPPORT_NAME', 'FEDPAWA Support'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Garde-fou e-mails transactionnels (BRIEF-B3)
     |--------------------------------------------------------------------------
     |
