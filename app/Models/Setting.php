@@ -72,12 +72,12 @@ class Setting extends Model
 
     /**
      * Afficher les tableaux des frais administratifs sur les pages services
-     * (création, fiscalité, OAPI, contrats) ? (DÉFAUT : masqués — le client
-     * découvre ces frais lors de la facturation.)
+     * (création, fiscalité, OAPI, contrats) ? (DÉFAUT : affichés — mandat
+     * client ; l'admin peut les masquer depuis le dashboard → Paramètres.)
      */
     public static function showFeesTables(): bool
     {
-        return self::get('show_fees_tables', '0') === '1';
+        return self::get('show_fees_tables', '1') === '1';
     }
 
     /**
