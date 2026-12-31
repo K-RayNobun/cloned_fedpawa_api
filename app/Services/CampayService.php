@@ -164,7 +164,9 @@ class CampayService
      * +237XXXXXXXX (format attendu par Campay pour l'initiation USSD).
      *
      * Formats acceptés (avec ou sans espaces, tirets, points, parenthèses) :
-     * +237672039843 · 237672039843 · 00237672039843 · 0672039843 · 672039843.
+     * +237699001122 · 237699001122 · 00237699001122 · 0699001122 · 699001122.
+     * (Numéro d'exemple STRICTEMENT fictif — ne jamais documenter un numéro
+     * réel du cabinet.)
      *
      * Défense en profondeur : le frontend normalise déjà (lib/phone.ts),
      * mais tout appel API direct (lien de paiement, webhook, curl) doit

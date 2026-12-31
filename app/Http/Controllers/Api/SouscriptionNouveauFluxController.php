@@ -707,8 +707,21 @@ class SouscriptionNouveauFluxController extends Controller
             $transactionId = 'DEMO-DRAFT-' . $draft->id;
         }
 
+        // Traçabilité du paiement (mandat client) : on mémorise dans le
+        // dossier le numéro Mobile Money QUI a demandé le retrait + l'horodatage.
+        // Le webhook de confirmation pourra alors vérifier la cohérence
+        // numéro ↔ souscription et l'audit retrace l'appariement exact
+        // (souscription ↔ numéro ↔ transaction), sans confusion avec les
+        // autres demandes reçues dans la même fenêtre de temps.
+        $contratData = is_array($draft->contrat_data) ? $draft->contrat_data : [];
+        if ($phone !== '') {
+            $contratData['telephone_paiement'] = $phone;
+        }
+        $contratData['paiement_initie_le'] = now()->toIso8601String();
+
         $draft->update([
             'paiement_transaction_id' => $transactionId,
+            'contrat_data' => $contratData,
         ]);
 
         // Événement simulé « paiement détecté » (mandat recette) : avec un
@@ -766,7 +779,11 @@ class SouscriptionNouveauFluxController extends Controller
         // avec external_reference doit pouvoir apparier le dossier.
         if (!$draft && empty($flowToken)) {
             $externalRef = (string) ($payload['external_reference'] ?? $payload['externalReference'] ?? '');
-            if (preg_match('/^DRAFT_(\d+)$/', $externalRef, $m)) {
+            // DRAFT_{id} (initiation) et RESUME_DRAFT_{id} (reprise de
+            // paiement) : les deux références externes identifient la
+            // souscription de façon UNIQUE — c'est la clé d'appariement
+            // officielle entre le paiement reçu et le dossier client.
+            if (preg_match('/^(?:RESUME_)?DRAFT_(\d+)$/', $externalRef, $m)) {
                 $draft = ContractDraft::find((int) $m[1]);
             }
         }
@@ -776,6 +793,36 @@ class SouscriptionNouveauFluxController extends Controller
         }
 
         if ($statut === 'SUCCESSFUL' || $statut === 'recu' || $statut === 'paid') {
+            // Appariement numéro ↔ souscription (mandat client) : la RÉFÉRENCE
+            // EXTERNE (DRAFT_{id}/RESUME_DRAFT_{id}) reste l'autorité — chaque
+            // demande de paiement transporte la référence de SA souscription,
+            // donc aucune confusion possible entre deux demandes reçues dans
+            // la même fenêtre de temps. On journalise en audit le numéro payeur
+            // rapporté par Campay (payload « from »/« phone ») comparé au
+            // numéro mémorisé à l'initiation (contrat_data.telephone_paiement).
+            $phonePayeur = (string) ($payload['from'] ?? ($payload['phone'] ?? ($payload['payer'] ?? '')));
+            $telInitie = (string) ((is_array($draft->contrat_data) ? ($draft->contrat_data['telephone_paiement'] ?? '') : ''));
+            try {
+                AuditLogger::log(
+                    'CAMPAY_PAIEMENT_APPARIE',
+                    (int) $draft->client_id,
+                    'system',
+                    json_encode([
+                        'draft_id' => $draft->id,
+                        'pack' => $draft->pack,
+                        'transaction_id' => $transactionId,
+                        'telephone_initie' => $telInitie !== '' ? $telInitie : null,
+                        'telephone_payeur' => $phonePayeur !== '' ? CampayService::normalizePhone($phonePayeur) : null,
+                        'coherence_numero' => ($phonePayeur === '' || $telInitie === '')
+                            ? null
+                            : (CampayService::normalizePhone($phonePayeur) === $telInitie),
+                        'timestamp_utc' => now()->toIso8601String(),
+                    ])
+                );
+            } catch (\Throwable $ae) {
+                Log::warning('Audit CAMPAY_PAIEMENT_APPARIE non fatal : '.$ae->getMessage());
+            }
+
             // Dossier déjà finalisé (webhook rejoué) ? → réponse idempotente.
             $dejaComplete = $draft->statut === 'completed';
             $sansContrat = !$dejaComplete && SouscriptionReceptionService::packSansContrat($draft->pack);
@@ -787,7 +834,12 @@ class SouscriptionNouveauFluxController extends Controller
                 // e-mail + push) se fait ICI, à la confirmation du paiement.
                 // NOTE : c'est finaliserReceptionSansContrat qui fait passer le
                 // dossier en completed (sa garde d'idempotence l'exige).
-                $draft->update(['paiement_transaction_id' => $transactionId]);
+                // Webhook tardif : ne pas écraser la transaction déjà confirmée
+                // par une transaction plus ancienne (relance de paiement) —
+                // l'appariement souscription ↔ numéro ↔ transaction reste cohérent.
+                if ($draft->statut !== 'completed' && $draft->paiement_transaction_id !== $transactionId) {
+                    $draft->update(['paiement_transaction_id' => $transactionId]);
+                }
                 try {
                     $this->reception->finaliserReceptionSansContrat($draft->refresh(), 'campay');
                 } catch (\Throwable $e) {
@@ -797,6 +849,22 @@ class SouscriptionNouveauFluxController extends Controller
                 return response()->json([
                     'status' => 'completed',
                     'message' => 'Paiement confirmé. Service activé.',
+                ]);
+            }
+
+            // Webhook TARDIF : le dossier a déjà été finalisé avec une AUTRE
+            // transaction (le client a relancé la demande). On conserve la
+            // première transaction confirmée et on NE rejoue PAS les
+            // notifications — réponse idempotente.
+            if ($dejaComplete) {
+                Log::info('CONFIRM_PAIEMENT_WEBHOOK_TARDIF', [
+                    'draft_id' => $draft->id,
+                    'transaction_id_recue' => $transactionId,
+                    'transaction_id_conservee' => $draft->paiement_transaction_id,
+                ]);
+                return response()->json([
+                    'status' => 'completed',
+                    'message' => 'Paiement confirmé (déjà traité).',
                 ]);
             }
 
@@ -918,7 +986,18 @@ class SouscriptionNouveauFluxController extends Controller
             $transactionId = 'DEMO-RESUME-' . $draft->id;
         }
 
-        $draft->update(['paiement_transaction_id' => $transactionId]);
+        // Traçabilité : numéro demandeur + horodatage (parité avec
+        // processPayment) pour l'appariement webhook souscription ↔ numéro.
+        $contratData = is_array($draft->contrat_data) ? $draft->contrat_data : [];
+        if (isset($phone) && $phone !== '') {
+            $contratData['telephone_paiement'] = $phone;
+        }
+        $contratData['paiement_initie_le'] = now()->toIso8601String();
+
+        $draft->update([
+            'paiement_transaction_id' => $transactionId,
+            'contrat_data' => $contratData,
+        ]);
 
         AuditLogger::log(
             'CONTRACT_PAIEMENT_REPRISE',

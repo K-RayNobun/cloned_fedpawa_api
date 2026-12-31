@@ -118,8 +118,18 @@ class PaymentLinkController extends Controller
             $transactionId = 'DEMO-DRAFT-' . $draft->id;
         }
 
+        // Traçabilité : numéro demandeur + horodatage (parité avec
+        // SouscriptionNouveauFluxController::processPayment) pour
+        // l'appariement webhook souscription ↔ numéro ↔ transaction.
+        $contratData = is_array($draft->contrat_data) ? $draft->contrat_data : [];
+        if ($normalizedPhone !== '') {
+            $contratData['telephone_paiement'] = $normalizedPhone;
+        }
+        $contratData['paiement_initie_le'] = now()->toIso8601String();
+
         $draft->update([
             'paiement_transaction_id' => $transactionId,
+            'contrat_data' => $contratData,
         ]);
 
         // Événement simulé « paiement détecté » : avec un numéro de test, la
