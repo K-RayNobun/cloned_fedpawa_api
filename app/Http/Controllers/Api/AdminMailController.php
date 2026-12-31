@@ -469,6 +469,10 @@ class AdminMailController extends Controller
                         'sujet' => $sujetComplet,
                         'corps_html' => $html,
                         'corps_texte' => $texte,
+                        // Bug « PJ non reçues » : transmettre les URL au
+                        // mailable — EventMail::build() les attache au mail
+                        // (disque public ou URL absolue).
+                        'pieces_jointes' => $validated['pieces_jointes'] ?? [],
                         'date_envoi' => now()->format('d/m/Y H:i'),
                         'lien_espace_client' => config('app.url', 'https://www.fedpawa.com').'/admin/mails',
                     ]
@@ -575,8 +579,15 @@ class AdminMailController extends Controller
         ]);
 
         try {
-            $html = $request->string('corps_html') ?? nl2br(e($request->string('corps_texte') ?? ''));
-            $texte = $request->string('corps_texte') ?? strip_tags($request->string('corps_html') ?? '');
+            // $request->string() renvoie un Stringable (jamais null) : le
+            // « ?? » historique ne déclenchait jamais le repli. On utilise
+            // input() + filled() pour dériver l'un de l'autre proprement.
+            $html = $request->filled('corps_html')
+                ? (string) $request->input('corps_html')
+                : nl2br(e((string) $request->input('corps_texte', '')));
+            $texte = $request->filled('corps_texte')
+                ? (string) $request->input('corps_texte')
+                : strip_tags((string) $request->input('corps_html', ''));
 
             Mail::to($destinataire)
                 ->send((new EventMail(
@@ -591,6 +602,7 @@ class AdminMailController extends Controller
                         'sujet' => $sujetReponse,
                         'corps_html' => $html,
                         'corps_texte' => $texte,
+                        'pieces_jointes' => $request->input('pieces_jointes', []),
                         'date_reception_originale' => $mailRecu->recu_le?->format('d/m/Y H:i'),
                         'date_envoi' => now()->format('d/m/Y H:i'),
                         'lien_espace_client' => config('app.url', 'https://www.fedpawa.com').'/admin/mails',
