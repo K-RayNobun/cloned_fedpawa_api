@@ -73,6 +73,12 @@ class SubscriptionService
             if (! empty($data['nom'])) {
                 $detailsData['contact'] = htmlspecialchars(trim((string) $data['nom']));
             }
+            // Mandat 2027-01 : détail tarifaire du GRAND TOTAL encaissé
+            // (honoraires + frais administratifs officiels) — repris par la
+            // facture de vérification (verifyPayment, bloc W-10).
+            if (isset($data['frais_admin']) && is_array($data['frais_admin'])) {
+                $detailsData['frais_admin'] = $data['frais_admin'];
+            }
             $detailsJson = $detailsData
                 ? json_encode($detailsData, JSON_UNESCAPED_UNICODE)
                 : null;

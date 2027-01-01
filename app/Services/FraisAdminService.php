@@ -76,7 +76,7 @@ class FraisAdminService
         'contrats-audit-dd' => 'Audit d\'acquisition / due diligence juridique',
     ];
 
-    public const NOTE_OFFICIELLE = 'Les frais administratifs sont des frais officiels (CFCE, enregistrement, timbres, DGI, OAPI) facturés au coût réel, sur présentation des justificatifs. Ils sont distincts des honoraires FEDPAWA.';
+    public const NOTE_OFFICIELLE = 'Les frais administratifs sont des frais officiels (CFCE, enregistrement, timbres, DGI, OAPI) facturés au coût réel : ils figurent en ligne séparément des honoraires FEDPAWA, mais sont encaissés ensemble avec eux via CamPay. Aucun règlement complémentaire à faire ailleurs.';
 
     /**
      * Évalue les frais administratifs et la nature (forfait / devis) d'une

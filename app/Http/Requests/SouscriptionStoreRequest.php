@@ -20,7 +20,10 @@ class SouscriptionStoreRequest extends FormRequest
             // (chaîne vide) — le fallback contrôleur s'applique ensuite.
             'pack' => ['sometimes', 'nullable', 'string', 'max:255'],
             'nom' => ['sometimes', 'required', 'string', 'max:255'],
-            'prix' => ['sometimes', 'required', 'numeric', 'gte:0', 'lte:1000000'],
+            // Mandat 2027-01 : le prix envoyé est ignoré côté serveur (recalcul
+            // grille) — la borne haute couvre le GRAND TOTAL (honoraires +
+            // frais administratifs) pour ne pas 422 sur les configs annuelles.
+            'prix' => ['sometimes', 'required', 'numeric', 'gte:0', 'lte:10000000'],
             'entreprise' => ['nullable', 'string', 'max:255'],
             'telephone' => ['nullable', 'string', 'max:32'],
             'service' => ['nullable', 'string', 'max:255'],

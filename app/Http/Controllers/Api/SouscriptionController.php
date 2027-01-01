@@ -130,6 +130,30 @@ class SouscriptionController extends Controller
             }
 
             $input['prix'] = $this->prixServeur($input['pack'], $input['periodicite']);
+            // Mandat 2027-01 (GRILLE FEDPAWA) : les frais administratifs
+            // officiels sont encaissés AVEC les honoraires (tout passe par
+            // CamPay, aucun règlement à faire ailleurs). Miroir serveur de
+            // la grille — le détail stocké sert à la facture de vérification.
+            $evalAdmin = \App\Services\FraisAdminService::evaluerParPack((string) $input['pack'], $input);
+            $adminSomme = 0;
+            foreach ($evalAdmin['lignes_admin'] as $ligneAdmin) {
+                if ($ligneAdmin['montant'] !== null) {
+                    $adminSomme += (int) $ligneAdmin['montant'];
+                }
+            }
+            $input['prix'] += $adminSomme;
+            if (! empty($evalAdmin['lignes_admin'])) {
+                $input['frais_admin'] = [
+                    'lignes' => array_map(static fn (array $l): array => [
+                        'label' => $l['label'],
+                        'detail' => $l['detail'] ?? null,
+                        'montantFCFA' => $l['montant'] !== null ? (int) $l['montant'] : null,
+                    ], $evalAdmin['lignes_admin']),
+                    'honoraireLibelle' => $evalAdmin['honoraire_libelle'],
+                    'honoraireFCFA' => $input['prix'] - $adminSomme,
+                    'totalFCFA' => $input['prix'],
+                ];
+            }
 
             // 2. Initialiser la souscription
             $sub = $this->subService->store($input);
@@ -442,6 +466,16 @@ class SouscriptionController extends Controller
                         (string) $sub->pack,
                         strtolower(trim((string) ($sub->periode ?? 'mensuel')))
                     );
+                    // Mandat 2027-01 : la facture honore le GRAND TOTAL
+                    // réellement encaissé (honoraires + frais administratifs
+                    // officiels) — détail calculé au moment de la souscription.
+                    $detailsSub = is_array($sub->details ?? null) ? $sub->details : [];
+                    foreach (($detailsSub['frais_admin']['lignes'] ?? []) as $ligneFacture) {
+                        $montantLigne = $ligneFacture['montantFCFA'] ?? null;
+                        if (is_numeric($montantLigne)) {
+                            $prixOfficiel += (float) $montantLigne;
+                        }
+                    }
                     // Grille officielle : la facture détaille honoraires /
                     // frais administratifs (pack + détails du dossier).
                     FactureService::createForPayment($clientId, $prixOfficiel, $transactionId, [

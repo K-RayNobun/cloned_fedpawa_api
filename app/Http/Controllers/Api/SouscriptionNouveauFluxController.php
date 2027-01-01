@@ -122,6 +122,18 @@ class SouscriptionNouveauFluxController extends Controller
         // d'où un écart entre la facture affichée et le montant prélevé).
         $periodicite = strtolower(trim($input['periodicite'] ?? 'mensuel'));
         $prix = $this->prixServeur($packNormalise, $periodicite);
+        // Mandat 2027-01 (GRILLE FEDPAWA) : tout est encaissé via CamPay —
+        // les frais administratifs officiels sont AJOUTÉS aux honoraires pour
+        // que le montant du dossier = grand total (honoraires + frais admin).
+        // Source : FraisAdminService (miroir serveur de lib/frais-admin.ts).
+        $evalAdmin = \App\Services\FraisAdminService::evaluerParPack($input['pack'], $request->all());
+        $adminSomme = 0;
+        foreach ($evalAdmin['lignes_admin'] as $ligneAdmin) {
+            if ($ligneAdmin['montant'] !== null) {
+                $adminSomme += (int) $ligneAdmin['montant'];
+            }
+        }
+        $prix += $adminSomme;
         $flowToken = bin2hex(random_bytes(16));
         $restorationToken = bin2hex(random_bytes(16));
 
@@ -136,9 +148,24 @@ class SouscriptionNouveauFluxController extends Controller
             'qualite' => $input['qualite'] ?? 'Représentant légal',
             'periodicite' => $periodicite,
         ];
-        // Détail tarifaire de la grille officielle (phase 1) : conservé dans le
-        // dossier pour la facture (honoraires FEDPAWA vs frais administratifs).
-        if (!empty($input['frais_admin'])) {
+        // Détail tarifaire de la grille officielle : version SERVEUR — la
+        // facture de la phase 2 affiche exactement ce qui est encaissé
+        // (honoraires + frais administratifs = montant du dossier).
+        if (!empty($evalAdmin['lignes_admin'])) {
+            $contratData['frais_admin'] = [
+                'lignes' => array_map(static fn (array $l): array => [
+                    'label' => $l['label'],
+                    'detail' => $l['detail'] ?? null,
+                    'montantFCFA' => $l['montant'] !== null ? (int) $l['montant'] : null,
+                ], $evalAdmin['lignes_admin']),
+                'honoraireLibelle' => $evalAdmin['honoraire_libelle'],
+                // Part honoraires du grand total (= prixServeur) : la
+                // facture phase 2 reconstitue le détail sans écart.
+                'honoraireFCFA' => $prix - $adminSomme,
+                'totalFCFA' => $prix,
+            ];
+        } elseif (!empty($input['frais_admin'])) {
+            $input['frais_admin']['totalFCFA'] = $prix;
             $contratData['frais_admin'] = $input['frais_admin'];
         }
 
