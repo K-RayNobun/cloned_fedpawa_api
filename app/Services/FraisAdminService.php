@@ -150,8 +150,12 @@ class FraisAdminService
             if ($r['sur_devis']) {
                 return $r;
             }
-            $r['pack_code'] = $pack;
-            $r['honoraire_libelle'] = 'Honoraires FEDPAWA — Création d\'entreprise (forfait)';
+            // Forfait établissement : le détail « tout inclus » renvoyé par
+            // evaluerCreation fait autorité (libellé + pack spécifiques).
+            if (($r['pack_code'] ?? null) !== 'creation-etablissement') {
+                $r['pack_code'] = $pack;
+                $r['honoraire_libelle'] = 'Honoraires FEDPAWA — Création d\'entreprise (forfait)';
+            }
 
             return $r;
         }
@@ -181,11 +185,17 @@ class FraisAdminService
 
         $notaire = preg_match('/^(SAS|SASU|SA\b|Société Anonyme)/i', $forme) === 1;
         $capitalEleve = (strcasecmp($forme, 'SARL') === 0) && $capital !== null && $capital > 1000000;
-        // Formes non forfaitisées par la grille officielle (établissement,
-        // GIE, succursale, autre, restructuration) → SUR DEVIS PERSONNALISÉ.
+        // Établissement (Nom propre) : forfait TOUT INCLUS 90 000 FCFA
+        // (mandat 2027-01) — honoraires FEDPAWA ET frais administratifs
+        // couverts par ce forfait unique.
+        $etablissement = $forme !== ''
+            && preg_match('/^(établissement|etablissement)/iu', $forme) === 1;
+        // Autres formes non forfaitisées par la grille officielle (GIE,
+        // succursale, autre, restructuration) → SUR DEVIS PERSONNALISÉ.
         $horsForfait = $forme !== ''
             && strcasecmp($forme, 'SARL') !== 0
             && strcasecmp($forme, 'SARLU') !== 0
+            && ! $etablissement
             && ! $notaire;
 
         if ($notaire || $capitalEleve || $horsForfait) {
@@ -211,6 +221,18 @@ class FraisAdminService
                 'honoraire_fcfa' => null,
                 'honoraire_libelle' => 'Honoraires FEDPAWA (sur devis personnalisé)',
                 'pack_code' => 'creation-devis',
+            ];
+        }
+
+        // Forfait Établissement (Nom propre) : 90 000 FCFA tout inclus.
+        if ($etablissement) {
+            return [
+                'sur_devis' => false,
+                'criteres_devis' => [],
+                'lignes_admin' => [],
+                'honoraire_fcfa' => 90000,
+                'honoraire_libelle' => 'Honoraires FEDPAWA — Établissement (frais administratifs inclus)',
+                'pack_code' => 'creation-etablissement',
             ];
         }
 
@@ -345,6 +367,18 @@ class FraisAdminService
         }
 
         $choisi = $candidats[0];
+        // Option « Autre » (mandat 2027-01) : type de contrat hors catalogue
+        // → devis personnalisé, critère lisible (pas le code brut).
+        if ($choisi === 'contrats-autre') {
+            return [
+                'sur_devis' => true,
+                'criteres_devis' => ['type de contrat « Autre » non catalogué dans la grille officielle (à préciser avec notre équipe)'],
+                'lignes_admin' => [],
+                'honoraire_fcfa' => null,
+                'honoraire_libelle' => 'Honoraires FEDPAWA (sur devis personnalisé)',
+                'pack_code' => 'contrats-autre',
+            ];
+        }
         if (isset(self::FORFAITS_CONTRATS[$choisi])) {
             [$libelle, $honoraires] = self::FORFAITS_CONTRATS[$choisi];
 

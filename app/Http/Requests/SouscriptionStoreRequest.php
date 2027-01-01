@@ -105,7 +105,11 @@ class SouscriptionStoreRequest extends FormRequest
             'declarations' => ['sometimes', 'required', 'string', 'min:3'],
 
             // ==================== 9. CONTRATS DYNAMIQUE ====================
-            'typeContrat' => ['sometimes', 'required', 'string', 'in:travail,prestation,bail,partenariat,nda'],
+            // Mandat 2027-01 : typeContrat porte un code pack officiel
+            // (ex. « contrats-nda ») ou « contrats-autre » (option « Autre »
+            // hors catalogue) — plus de liste in: fermée qui rejetait les
+            // codes packs de la grille officielle.
+            'typeContrat' => ['sometimes', 'nullable', 'string', 'max:100'],
             'cocontractant' => ['sometimes', 'required', 'string', 'min:3'],
             'langue' => ['sometimes', 'required', 'string', 'in:fr,en'],
 

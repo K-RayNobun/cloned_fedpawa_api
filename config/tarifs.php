@@ -26,6 +26,7 @@ return [
 
         // --- Création & légalisation d'entreprises (honoraires FEDPAWA) ---
         'creation-standard' => 100000, // SARL ≤ 1 000 000 / SARLU — forfait
+        'creation-etablissement' => 90000, // Établissement (Nom propre) — forfait TOUT INCLUS (mandat 2027-01)
         'creation-devis' => 0,          // SA/SAS/capital > 1M — devis personnalisé
 
         // --- Suivi fiscal : barème IGS en 10 classes (art. C40 LPF) ---
@@ -62,6 +63,7 @@ return [
         'contrats-pacte-associes' => 500000,
         // Audits de tiers — sur devis personnalisé.
         'contrats-audit' => 0,
+        'contrats-autre' => 0, // option « Autre » de la combobox — hors catalogue, devis personnalisé (mandat 2027-01)
         'contrats-audit-pi' => 0,
         'contrats-audit-ohada' => 0,
         'contrats-audit-social' => 0,
