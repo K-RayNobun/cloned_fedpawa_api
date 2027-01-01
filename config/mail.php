@@ -151,15 +151,25 @@ return [
     |--------------------------------------------------------------------------
     |
     | La boîte /admin/mails permet de basculer entre deux comptes :
-    |   1 = Administrateur (adresse From globale, contact@fedpawa.com) ;
-    |   2 = Support (adresse dédiée, support@fedpawa.com par défaut).
+    |   1 = Administrateur (mme.law@fedpawa.com via RESEND_ADMIN_MAIL) ;
+    |   2 = Support (contact@fedpawa.com via RESEND_SUPPORT_MAIL).
+    | Correction prod 2026-12-31 (#7-D-A) : les adresses des DEUX comptes sont
+    | branchées sur les variables d'env dédiées (RESEND_ADMIN_MAIL /
+    | RESEND_SUPPORT_MAIL, présentes dans mail.env) — avant, adresseCompte(1)
+    | lisait la From globale MAIL_FROM_ADDRESS (= contact@, l'adresse du
+    | support !) et le compte 2 retombait sur support@fedpawa.com (inexistant).
     | L'IMAP (compte 1 / 2, ImapMailService) et l'envoi partent du compte
     | choisi ; les mails envoyés sont tracés avec la colonne « compte ».
     |
     */
 
+    'compte_admin' => [
+        'address' => env('RESEND_ADMIN_MAIL', env('MAIL_FROM_ADDRESS', 'contact@fedpawa.com')),
+        'name' => env('RESEND_ADMIN_NAME', env('MAIL_FROM_NAME', 'FEDPAWA Administrateur')),
+    ],
+
     'compte_support' => [
-        'address' => env('MAIL_SUPPORT_ADDRESS', 'support@fedpawa.com'),
+        'address' => env('RESEND_SUPPORT_MAIL', env('MAIL_SUPPORT_ADDRESS', 'contact@fedpawa.com')),
         'name' => env('MAIL_SUPPORT_NAME', 'FEDPAWA Support'),
     ],
 

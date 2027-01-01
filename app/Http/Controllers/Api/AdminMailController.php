@@ -11,6 +11,7 @@ use App\Services\ImapMailService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -41,16 +42,20 @@ class AdminMailController extends Controller
     /** Adresse + nom d'expédition d'un compte (1 = admin, 2 = support). */
     public static function adresseCompte(int $compte): array
     {
+        // Correction prod 2026-12-31 (#7-D-A) : le compte Administrateur
+        // lit désormais sa clé dédiée mail.compte_admin (RESEND_ADMIN_MAIL
+        // → mme.law@fedpawa.com) — avant, il retombait sur la From globale
+        // MAIL_FROM_ADDRESS (= contact@fedpawa.com, l'adresse du support !).
         if ($compte === 2) {
             return [
-                'adresse' => (string) config('mail.compte_support.address', 'support@fedpawa.com'),
+                'adresse' => (string) config('mail.compte_support.address', 'contact@fedpawa.com'),
                 'nom' => (string) config('mail.compte_support.name', 'FEDPAWA Support'),
             ];
         }
 
         return [
-            'adresse' => (string) config('mail.from.address', 'contact@fedpawa.com'),
-            'nom' => (string) config('mail.from.name', 'FEDPAWA'),
+            'adresse' => (string) config('mail.compte_admin.address', 'mme.law@fedpawa.com'),
+            'nom' => (string) config('mail.compte_admin.name', 'FEDPAWA Administrateur'),
         ];
     }
 
@@ -413,6 +418,32 @@ class AdminMailController extends Controller
 
         // Résolution des destinataires : segment > liste > e-mail unique.
         $segment = $validated['segment'] ?? null;
+
+        // Mandat partenaire 2027-01-01 : les restrictions d'envoi ne
+        // s'appliquent qu'au partenaire (l'admin reste libre) :
+        //  - envoi de masse par segment → permission « mail_segments » ;
+        //  - identité d'expédition Administrateur (mme.law@) → permission
+        //    « mail_compte_admin » (défaut : partenaire limité au Support).
+        $actorRole = \App\Http\Middleware\CheckRole::roleOf($request->user('sanctum'));
+        $estPartenaire = $actorRole === 'partenaire';
+        if ($estPartenaire && $segment !== null && ! \App\Services\PartenairePermissions::autorise('mail_segments')) {
+            return response()->json([
+                'error' => 'L\'envoi de masse (segments) est désactivé pour les partenaires. Contactez l\'administrateur.',
+            ], 403);
+        }
+
+        // Compte d'expédition : administrateur (défaut) ou support.
+        $compte = (int) ($validated['compte'] ?? 1) === 2 ? 2 : 1;
+        if ($estPartenaire && $compte === 1 && ! \App\Services\PartenairePermissions::autorise('mail_compte_admin')) {
+            return response()->json([
+                'error' => 'L\'envoi depuis le compte Administrateur est désactivé pour les partenaires. Utilisez le compte Support.',
+            ], 403);
+        }
+        $exp = self::adresseCompte($compte);
+        $expediteur = $exp['adresse'];
+        $nomExpediteur = $exp['nom'];
+
+        // Résolution effective des destinataires (après gardes partenaire).
         $emails = [];
         if ($segment) {
             $emails = $this->emailsDuSegment($segment);
@@ -430,12 +461,6 @@ class AdminMailController extends Controller
 
         $destinatairePrincipal = $emails[0];
 
-        // Compte d'expédition : administrateur (défaut) ou support.
-        $compte = (int) ($validated['compte'] ?? 1) === 2 ? 2 : 1;
-        $exp = self::adresseCompte($compte);
-        $expediteur = $exp['adresse'];
-        $nomExpediteur = $exp['nom'];
-
         // Un enregistrement MailEnvoye par destinataire (traçabilité),
         // UN SEUL envoi groupé (->to(array)) via le mailer actif
         // (Resend API ou SMTP Private Email selon MAIL_MAILER).
@@ -445,8 +470,11 @@ class AdminMailController extends Controller
             'destinataire' => $email,
             'copie' => $validated['copie'] ?? [],
             'sujet' => $validated['sujet'],
-            'corps_texte' => $validated['corps_texte'],
-            'corps_html' => $validated['corps_html'],
+            // Correction prod 2026-12-31 (#7-D-D) : champs nullable — sans
+            // « ?? null », une clé absente de $validated levait « Undefined
+            // array key » (500) à l'envoi sans corps HTML.
+            'corps_texte' => $validated['corps_texte'] ?? null,
+            'corps_html' => $validated['corps_html'] ?? null,
             'pieces_jointes' => $validated['pieces_jointes'] ?? [],
             'statut' => 'en_attente',
         ]));

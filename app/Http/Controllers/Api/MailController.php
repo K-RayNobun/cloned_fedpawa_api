@@ -46,7 +46,11 @@ class MailController extends Controller
     /** POST /api/v1/mail/reply (admin) */
     public function reply(MailReplyRequest $request): JsonResponse
     {
-        if (! $this->isAdmin($request)) {
+        // Mandat partenaire 2027-01-01 (SPEC §7.1) : la réponse à un client
+        // depuis la messagerie est ouverte au PARTENAIRE en plus de
+        // l'admin — c'est son cœur de métier (service client).
+        $actorRole = \App\Http\Middleware\CheckRole::roleOf($request->user('sanctum'));
+        if (! $this->isAdmin($request) && $actorRole !== 'partenaire') {
             return response()->json(['error' => 'Non autorisé'], 403);
         }
 
@@ -58,7 +62,12 @@ class MailController extends Controller
 
             $adminId = $this->adminId($request);
             $this->mail->send($adminId, 'admin', $clientId, 'client', trim($request->validated('content')));
-            AuditLogger::log('MAIL_REPLIED', $clientId, 'admin', 'Reply sent');
+            AuditLogger::log(
+                $actorRole === 'partenaire' ? 'PARTENAIRE_MAIL_REPLY' : 'MAIL_REPLIED',
+                $clientId,
+                $actorRole === 'partenaire' ? 'partenaire' : 'admin',
+                'Reply sent'.($actorRole === 'partenaire' ? ' (partenaire)' : '')
+            );
 
             return response()->json(['message' => 'Réponse envoyée']);
         } catch (\Throwable $e) {

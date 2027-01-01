@@ -110,6 +110,20 @@ class PaymentLinkController extends Controller
                 $payment = $this->campay->collect($effectiveAmount, (string) $normalizedPhone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
                 $collecteReussie = strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL';
+
+                // Correction prod 2026-12-31 (#5-C2, parité pay/resume) :
+                // FAILED honnête en 502, draft non modifié.
+                if (strtoupper((string) ($payment['status'] ?? '')) === 'FAILED') {
+                    Log::warning('Campay collect FAILED (payment-link)', [
+                        'draft_id' => $draft->id,
+                        'reference' => $transactionId,
+                        'telephone' => '********' . substr((string) preg_replace('/[^0-9]/', '', (string) $normalizedPhone), -4),
+                    ]);
+
+                    return response()->json([
+                        'error' => 'Le service Mobile Money a refusé l\'invitation de paiement (solde ou plafond insuffisant). Réessayez ou contactez le support.',
+                    ], 502);
+                }
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
                 return response()->json(['error' => 'Impossible d\'initier le paiement.'], 502);
@@ -152,6 +166,9 @@ class PaymentLinkController extends Controller
             'status' => 'payment_initiated',
             'transaction_id' => $transactionId,
             'montant' => $effectiveAmount,
+            // Correction prod 2026-12-31 (#5-C4, parité pay) : repli USSD.
+            'ussd_code' => $payment['ussd_code'] ?? null,
+            'operateur' => $payment['operator'] ?? null,
             'simulation' => $simulationProgrammee ? [
                 'paiement_confirme_apres_secondes' => SimulationService::DELAI_PAIEMENT_SECONDES,
             ] : null,

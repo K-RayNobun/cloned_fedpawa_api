@@ -195,6 +195,68 @@ class CampayService
         return '+237'.$cleaned;
     }
 
+    /**
+     * Numéros de test de PAIEMENT (mandat 2027-01-01) : pour ces numéros
+     * UNIQUEMENT, le montant COLLECTÉ auprès du payeur est divisé par 100
+     * (ex. 75 000 FCFA → 750 FCFA) — le reste du processus est strictement
+     * identique à un client réel (invite USSD réelle, webhook réel, statut
+     * réel, abonnement réellement enregistré). Objectif : tests de paiement
+     * en conditions réelles avant l'ouverture au grand public, sans risque
+     * financier.
+     *
+     * Source : variable d'environnement PAYMENT_TEST_PHONES (séparateur
+     * virgule), ex. « PAYMENT_TEST_PHONES=650863195,691704802 » — lue via
+     * FedpawaConfig (config > .env > campay_live.env). Aucun numéro n'est
+     * codé en dur.
+     *
+     * @return list<string> numéros normalisés (9 chiffres locaux)
+     */
+    public static function testPhones(): array
+    {
+        $raw = FedpawaConfig::get('PAYMENT_TEST_PHONES', '');
+        if ($raw === '') {
+            return [];
+        }
+
+        $phones = [];
+        foreach (explode(',', $raw) as $p) {
+            $digits = preg_replace('/[^0-9]/', '', (string) $p);
+            // Même normalisation tolérante que isSimulatedPhone().
+            if (strlen((string) $digits) === 10 && $digits !== null && str_starts_with((string) $digits, '0')) {
+                $digits = substr((string) $digits, 1);
+            }
+            if ($digits !== null && str_starts_with((string) $digits, '237')) {
+                $digits = substr((string) $digits, 3);
+            }
+            if ($digits !== null && $digits !== '' && $digits !== false) {
+                $phones[] = (string) $digits;
+            }
+        }
+
+        return array_values(array_unique($phones));
+    }
+
+    /** Le numéro fait-il partie des numéros de test de paiement (montant ÷100) ? */
+    public static function isTestPhone(?string $phone): bool
+    {
+        $list = self::testPhones();
+        if ($list === []) {
+            return false;
+        }
+        $digits = preg_replace('/[^0-9]/', '', (string) $phone);
+        if ($digits === '' || $digits === null) {
+            return false;
+        }
+        if (strlen($digits) === 10 && $digits[0] === '0') {
+            $digits = substr($digits, 1);
+        }
+        if (str_starts_with($digits, '237')) {
+            $digits = substr($digits, 3);
+        }
+
+        return in_array($digits, $list, true);
+    }
+
     /** Initie une collecte Mobile Money. @return array<string,mixed> */
     public function collect(float $amount, string $phone, string $reference): array
     {
@@ -211,13 +273,40 @@ class CampayService
             ];
         }
 
+        // Numéro de test de PAIEMENT : montant divisé par 100 (mandat
+        // 2027-01-01) — 75 000 → 750, plancher 1 FCFA. Tout le reste du
+        // processus (invite, webhook, statut) reste en conditions réelles.
+        $montantCollecte = (int) round($amount);
+        if (self::isTestPhone($phone)) {
+            $montantCollecte = max(1, (int) round($amount / 100));
+            $this->log('Numéro de test de paiement détecté — montant divisé par 100 : '.(int) $amount.' -> '.$montantCollecte.' XAF (réf. '.$reference.')');
+        }
+
+        // Correction prod 2026-12-31 (#5-C1) : le SDK CamPay attend le
+        // format « 237XXXXXXXX » SANS le « + » — avec « +237… », CamPay
+        // répondait 200 (opérateur détecté) mais l'invite USSD n'était
+        // jamais dispatchée sur le téléphone du client.
+        $from = ltrim($phone, '+');
+
+        // Correction prod 2026-12-31 (#5-C3) : CamPay déduplique sur
+        // external_reference — un 2e appel avec la MÊME référence retourne
+        // le résultat du 1er appel SANS renvoyer d'invite. Un suffixe
+        // aléatoire rend chaque tentative unique (nouvelle invite).
+        $externalRef = $reference.'_'.bin2hex(random_bytes(4));
+
+        // Correction prod 2026-12-31 (#5-C4/observabilité) : journaliser la
+        // REQUÊTE (pas seulement la réponse) — numéro masqué sur les 4
+        // derniers chiffres, jamais de donnée sensible en clair.
+        $masked = '********'.substr($from, -4);
+        $this->log('Collecte requête: from='.$masked.' montant='.$montantCollecte.' ref='.$externalRef);
+
         $token = $this->getToken();
         $response = $this->curl('/api/collect', 'POST', [
-            'amount' => (string) (int) round($amount),
+            'amount' => (string) $montantCollecte,
             'currency' => 'XAF',
-            'from' => $phone,
+            'from' => $from,
             'description' => 'Paiement '.$reference,
-            'external_reference' => $reference,
+            'external_reference' => $externalRef,
         ], $token);
         $this->log('Collecte initiée: '.json_encode($response));
 

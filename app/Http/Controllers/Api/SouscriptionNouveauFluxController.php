@@ -76,9 +76,34 @@ class SouscriptionNouveauFluxController extends Controller
             'frais_admin.note' => 'nullable|string|max:1000',
         ]);
 
+        // Correction prod 2026-12-31 (#6) : divergence de la source de
+        // l'e-mail — process() écrase l'e-mail avec le COMPTE CONNECTÉ
+        // (« le client connecté prime »), mais createDraft() utilisait
+        // l'e-mail du FORMULAIRE. Quand les deux différaient : souscription
+        // OK sur le compte connecté, draft → « Client introuvable » (404) →
+        // « la préparation de votre dossier a échoué » (retry infertile,
+        // observé 2× en prod le 31/12). Parité process() : le compte
+        // connecté prime AUSSI pour le draft.
+        $user = $request->user();
+        if ($user && ! empty($user->email)) {
+            $input['email'] = $user->email;
+        }
+
         $client = DB::table('clients')->where('email', $input['email'])->first();
         if (!$client) {
-            return response()->json(['error' => 'Client introuvable pour cet e-mail.'], 404);
+            // Parité SubscriptionService::store — « premier achat : le
+            // compte API est le client » : la ligne clients du compte
+            // connecté est créée si elle manque (le draft ne 404 plus).
+            DB::table('clients')->insertGetId([
+                'nom' => htmlspecialchars((string) $input['nom']),
+                'entreprise' => htmlspecialchars((string) ($input['entreprise'] ?? '')),
+                'email' => $input['email'],
+                'mot_de_passe' => \Hash::make(bin2hex(random_bytes(16))),
+                'date_inscription' => now()->format('Y-m-d H:i:s'),
+                'statut' => 'actif',
+                'role' => 'client',
+            ]);
+            $client = DB::table('clients')->where('email', $input['email'])->first();
         }
 
         // Audit 2026-12-24 : le dossier est créé pour le compte connecté —
@@ -697,6 +722,22 @@ class SouscriptionNouveauFluxController extends Controller
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
                 $collecteReussie = strtoupper((string) ($payment['status'] ?? '')) === 'SUCCESSFUL';
+
+                // Correction prod 2026-12-31 (#5-C2) : CamPay peut répondre
+                // HTTP 200 + {"status":"FAILED"} (solde insuffisant, plafond
+                // payeur…) — avant, le front croyait la requête partie. Refus
+                // honnête en 502, SANS modifier le draft (retry possible).
+                if (strtoupper((string) ($payment['status'] ?? '')) === 'FAILED') {
+                    Log::warning('Campay collect FAILED (pay)', [
+                        'draft_id' => $draft->id,
+                        'reference' => $transactionId,
+                        'telephone' => '********' . substr((string) preg_replace('/[^0-9]/', '', (string) $phone), -4),
+                    ]);
+
+                    return response()->json([
+                        'error' => 'Le service Mobile Money a refusé l\'invitation de paiement (solde ou plafond insuffisant). Réessayez ou contactez le support.',
+                    ], 502);
+                }
             } catch (\Exception $e) {
                 Log::error('Campay initiation error: ' . $e->getMessage());
                 return response()->json([
@@ -742,11 +783,19 @@ class SouscriptionNouveauFluxController extends Controller
             ])
         );
 
+        // Correction prod 2026-12-31 (#5-C4) : transmettre le code USSD de
+        // repli + l'opérateur détectés par CamPay — le front peut alors
+        // afficher « Invite non reçue ? Composez #150*50# … ».
+        $ussdCode = $payment['ussd_code'] ?? null;
+        $operateur = $payment['operator'] ?? null;
+
         return response()->json([
             'status' => 'payment_initiated',
             'statut' => 'signed_awaiting_payment',
             'transaction_id' => $transactionId,
             'montant' => $draft->prix,
+            'ussd_code' => $ussdCode,
+            'operateur' => $operateur,
             'message' => 'Paiement initié. Une fois confirmé, le dossier passe en COMPLETED.',
             'simulation' => $simulationProgrammee ? [
                 'paiement_confirme_apres_secondes' => SimulationService::DELAI_PAIEMENT_SECONDES,
@@ -783,7 +832,12 @@ class SouscriptionNouveauFluxController extends Controller
             // paiement) : les deux références externes identifient la
             // souscription de façon UNIQUE — c'est la clé d'appariement
             // officielle entre le paiement reçu et le dossier client.
-            if (preg_match('/^(?:RESUME_)?DRAFT_(\d+)$/', $externalRef, $m)) {
+            if (preg_match('/DRAFT_(\d+)/', $externalRef, $m)) {
+                // Correction prod 2026-12-31 (#5-C3) : la référence externe
+                // porte désormais un suffixe aléatoire (anti-déduplication
+                // CamPay) et peut être préfixée « RESUME_ » — l'ancienne
+                // regex ancrée « /^(?:RESUME_)?DRAFT_(\d+)$/ » ne matchait
+                // plus rien. Appariement tolérant suffixe + préfixe.
                 $draft = ContractDraft::find((int) $m[1]);
             }
         }
@@ -979,6 +1033,20 @@ class SouscriptionNouveauFluxController extends Controller
                 );
                 $payment = $this->campay->collect((float) $draft->prix, (string) $phone, 'RESUME_DRAFT_' . $draft->id);
                 $transactionId = $payment['reference'] ?? $payment['transaction_id'] ?? null;
+
+                // Correction prod 2026-12-31 (#5-C2, parité pay) : FAILED
+                // honnête en 502, draft non modifié.
+                if (strtoupper((string) ($payment['status'] ?? '')) === 'FAILED') {
+                    Log::warning('Campay collect FAILED (resume)', [
+                        'draft_id' => $draft->id,
+                        'reference' => $transactionId,
+                        'telephone' => '********' . substr((string) preg_replace('/[^0-9]/', '', (string) $phone), -4),
+                    ]);
+
+                    return response()->json([
+                        'error' => 'Le service Mobile Money a refusé l\'invitation de paiement (solde ou plafond insuffisant). Réessayez ou contactez le support.',
+                    ], 502);
+                }
             } catch (\Exception $e) {
                 return response()->json(['error' => 'Impossible de reprendre le paiement.'], 502);
             }
@@ -1015,6 +1083,9 @@ class SouscriptionNouveauFluxController extends Controller
             'status' => 'payment_resumed',
             'transaction_id' => $transactionId,
             'montant' => $draft->prix,
+            // Correction prod 2026-12-31 (#5-C4, parité pay) : repli USSD.
+            'ussd_code' => $payment['ussd_code'] ?? null,
+            'operateur' => $payment['operator'] ?? null,
             'message' => 'Lien de reprise généré. Procédez au paiement.',
         ]);
     }

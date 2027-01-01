@@ -201,7 +201,13 @@ class KycController extends Controller
     /** GET /api/v1/admin/kyc/clients — liste des clients avec KYC en cours */
     public function kycClients(Request $request): JsonResponse
     {
-        $rows = DB::table('kyc as k')
+        // Mandat partenaire 2027-01-01 (SPEC §5.5, point d'attention §10.3) :
+        // pour un PARTENAIRE, la liste est MASQUÉE — référence du dossier,
+        // date de soumission et statut UNIQUEMENT. Jamais de nom, e-mail,
+        // entreprise, RC/NIU ou pièces d'identité.
+        $estPartenaire = \App\Http\Middleware\CheckRole::roleOf($request->user('sanctum')) === 'partenaire';
+
+        $query = DB::table('kyc as k')
             ->join('clients as c', 'c.id', '=', 'k.client_id')
             ->where(function ($q) {
                 $q->where('k.piece_identite_statut', 'en_cours')
@@ -209,15 +215,27 @@ class KycController extends Controller
                     ->orWhere('k.piece_identite_statut', 'à_compléter')
                     ->orWhere('k.justificatif_domicile_statut', 'à_compléter')
                     ->orWhere('k.statuts', 'en_cours');
-            })
-            ->select('c.id as client_id', 'c.nom', 'c.entreprise', 'c.email', 'c.role',
-                'k.id as kyc_id', 'k.statuts', 'k.date_soumission',
-                'k.piece_identite_statut', 'k.justificatif_domicile_statut',
-                'k.piece_identite_motif', 'k.justificatif_domicile_motif')
-            ->orderByDesc('k.date_soumission')
-            ->get()
-            ->map(fn ($r) => (array) $r)
-            ->all();
+            });
+
+        if ($estPartenaire) {
+            $rows = $query
+                ->select('k.id as kyc_id', 'k.client_id', 'k.statuts', 'k.date_soumission',
+                    'k.piece_identite_statut', 'k.justificatif_domicile_statut')
+                ->orderByDesc('k.date_soumission')
+                ->get()
+                ->map(fn ($r) => (array) $r)
+                ->all();
+        } else {
+            $rows = $query
+                ->select('c.id as client_id', 'c.nom', 'c.entreprise', 'c.email', 'c.role',
+                    'k.id as kyc_id', 'k.statuts', 'k.date_soumission',
+                    'k.piece_identite_statut', 'k.justificatif_domicile_statut',
+                    'k.piece_identite_motif', 'k.justificatif_domicile_motif')
+                ->orderByDesc('k.date_soumission')
+                ->get()
+                ->map(fn ($r) => (array) $r)
+                ->all();
+        }
 
         return response()->json(['clients' => $rows]);
     }

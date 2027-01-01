@@ -32,14 +32,38 @@ use App\Http\Controllers\Api\PortantSignController;
 use App\Http\Controllers\Api\ResendWebhookController;
 use App\Http\Controllers\Api\PrivateEmailWebhookController;
 use App\Http\Middleware\CheckAdminRole;
+use App\Http\Middleware\CheckRole;
+use App\Http\Middleware\PartenairePermission;
 use App\Http\Middleware\ResolveAdminToken;
 use App\Services\ImapMailService;
+use App\Services\PartenairePermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // ===== Section BE-BUSINESS (tunnel souscription / KYC / Campay / facturation) =====
 // Parité routes source : public/index.php (lignes 19-24, 66, 79-80, 90).
 // Auth Sanctum : le client connecté prime (parité requireClient session).
+
+// =========================================================
+// Mandat partenaire 2027-01-01 (SPEC-COMPTE-PARTENAIRE) — garde IMAP :
+// le partenaire n'accède à la boîte du compte Administrateur (account=1,
+// mme.law@fedpawa.com) QUE si la permission « mail_compte_admin » est
+// active (défaut : partenaire limité au compte Support, account=2).
+// =========================================================
+$partenaireImapGuard = function (Request $request, int $account): ?\Illuminate\Http\JsonResponse {
+    if ($account !== 1) {
+        return null;
+    }
+    $user = $request->user('sanctum');
+    if (! $user) {
+        return response()->json(['error' => 'Connexion requise'], 401);
+    }
+    if (CheckRole::roleOf($user) === 'partenaire' && ! PartenairePermissions::autorise('mail_compte_admin')) {
+        return response()->json(['error' => 'Accès au compte Administrateur désactivé pour les partenaires.'], 403);
+    }
+
+    return null;
+};
 
 Route::prefix('v1')->group(function (): void {
 
@@ -116,22 +140,26 @@ Route::prefix('v1')->group(function (): void {
     // ===== Fin section PUSH PWA =====
 
     Route::middleware('auth:sanctum')->group(function (): void {
-        // Tunnel souscription (flux le plus critique) — gating e-mail vérifié (CONTRAT-VERIF.md)
-        Route::post('/souscription', [SouscriptionController::class, 'process'])->middleware('email_verified');
-        Route::post('/souscription/creation-entreprise', [SouscriptionController::class, 'process'])->middleware('email_verified');
-        Route::post('/souscription/conseil-fiscal', [SouscriptionController::class, 'process'])->middleware('email_verified');
-        Route::post('/souscription/oapi', [SouscriptionController::class, 'process'])->middleware('email_verified');
-        Route::post('/souscription/contrats', [SouscriptionController::class, 'process'])->middleware('email_verified');
+        // Tunnel souscription (flux le plus critique) — gating e-mail vérifié
+        // (CONTRAT-VERIF.md). Mandat 2027-01-01 : SEUL LE CLIENT peut
+        // souscrire — l'admin et le partenaire reçoivent un 403 explicite
+        // (« exact,client », SPEC §6.3 + demande client n°1).
+        $clientOnly = [CheckRole::class.':exact,client'];
+        Route::post('/souscription', [SouscriptionController::class, 'process'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/souscription/creation-entreprise', [SouscriptionController::class, 'process'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/souscription/conseil-fiscal', [SouscriptionController::class, 'process'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/souscription/oapi', [SouscriptionController::class, 'process'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/souscription/contrats', [SouscriptionController::class, 'process'])->middleware(array_merge(['email_verified'], $clientOnly));
         // M11 (audit 2026-12-27) : résiliation d'abonnement par le client
         // lui-même (l'ancien appel front visait une route admin inexistante).
-        Route::delete('/souscription/abonnements/{id}', [SouscriptionController::class, 'resilierAbonnement'])->whereNumber('id');
-        Route::post('/signature', [SouscriptionController::class, 'finalize'])->middleware('email_verified');
-        Route::post('/paiement/verifier', [SouscriptionController::class, 'verifyPayment'])->middleware('email_verified');
+        Route::delete('/souscription/abonnements/{id}', [SouscriptionController::class, 'resilierAbonnement'])->middleware($clientOnly)->whereNumber('id');
+        Route::post('/signature', [SouscriptionController::class, 'finalize'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/paiement/verifier', [SouscriptionController::class, 'verifyPayment'])->middleware(array_merge(['email_verified'], $clientOnly));
         // Signature électronique — chaîne complète côté serveur (C1)
         // C3 (audit 2026-12-27) : l'OTP de signature a été complètement retiré
         // — plus de route /signature/otp ni de vérification OTP dans signer().
-        Route::post('/signature/dossier', [SignatureController::class, 'createDossier'])->middleware('email_verified');
-        Route::post('/signature/signer', [SignatureController::class, 'signer'])->middleware('email_verified');
+        Route::post('/signature/dossier', [SignatureController::class, 'createDossier'])->middleware(array_merge(['email_verified'], $clientOnly));
+        Route::post('/signature/signer', [SignatureController::class, 'signer'])->middleware(array_merge(['email_verified'], $clientOnly));
         Route::get('/signature/dossier/{id}', [SignatureController::class, 'getDossierState'])->middleware('email_verified');
         Route::get('/signature/dossier/{id}/contrat.pdf', [SignatureController::class, 'downloadSignedContract'])->middleware('email_verified');
         Route::get('/signature/dossier/{id}/preuve.pdf', [SignatureController::class, 'downloadProof'])->middleware('email_verified');
@@ -140,13 +168,50 @@ Route::prefix('v1')->group(function (): void {
         Route::get('/contract/download', [InvoiceController::class, 'downloadContract']);
 
         // KYC
-        Route::post('/kyc/submit', [KycController::class, 'submit']);
+        Route::post('/kyc/submit', [KycController::class, 'submit'])->middleware($clientOnly);
         Route::get('/kyc/download-zip', [KycController::class, 'downloadZip'])->middleware('email_verified');
+
+        // ===== Liste blanche PARTENAIRE (min:partenaire — SPEC §7.1) =====
+        // L'admin passe toujours (T11) ; chaque capacité est en plus
+        // gardée par sa permission (dashboard admin, toggles settings).
+        Route::middleware(CheckRole::class.':min,partenaire')->group(function (): void {
+            // Overview/lists TRIMÉS : tickets + messages (+ courriers/clients
+            // réduits/kyc réduit dans lists/support, selon permissions) —
+            // JAMAIS de stats, paiements, abonnements, throttled.
+            Route::get('/admin/overview/support', [AdminController::class, 'overviewSupport']);
+            Route::get('/admin/lists/support', [AdminController::class, 'listsSupport']);
+
+            // Permissions propres au partenaire (auto-filtrage navigation).
+            Route::get('/admin/partenaire/permissions', function () {
+                return response()->json(['permissions' => PartenairePermissions::liste()]);
+            });
+
+            // Tickets : consultation + réponse (onglet d'accueil, SPEC §5.1).
+            Route::post('/admin/ticket/reply', [AdminController::class, 'ticketReply'])
+                ->middleware(PartenairePermission::class.':tab_support');
+
+            // Réponse à un client depuis la messagerie (SPEC §5.2).
+            Route::post('/mail/reply', [MailController::class, 'reply'])
+                ->middleware(PartenairePermission::class.':tab_messagerie');
+
+            // Courriers : enregistrement pour un client (SPEC §5.4).
+            Route::post('/admin/courrier/add', [CourrierController::class, 'add'])
+                ->middleware(PartenairePermission::class.':tab_courriers');
+
+            // KYC : liste MASQUÉE (référence/date/statut, SPEC §5.5 — le
+            // trim des champs se fait dans KycController selon le rôle).
+            Route::get('/admin/kyc/clients', [KycController::class, 'kycClients'])
+                ->middleware(PartenairePermission::class.':tab_kyc');
+
+            // Clients : annuaire réduit 3 champs (SPEC §5.6).
+            Route::get('/admin/clients-reduits', [AdminController::class, 'clientsReduits'])
+                ->middleware(PartenairePermission::class.':tab_clients');
+        });
+
         Route::middleware(CheckAdminRole::class)->group(function (): void {
             Route::post('/admin/kyc/approve', [KycController::class, 'approve']);
             Route::post('/admin/kyc/reject', [KycController::class, 'reject']);
             // Nouveaux endpoints : gestion par document
-            Route::get('/admin/kyc/clients', [KycController::class, 'kycClients']);           // liste clients avec KYC en cours
             Route::get('/admin/kyc/client/{id}/documents', [KycController::class, 'kycClientDocuments']); // détail documents d'un client
             Route::post('/admin/kyc/document/decision', [KycController::class, 'documentDecision']); // valider/rejeter un document
             Route::post('/admin/kyc/client/{id}/complete-batch', [KycController::class, 'completeBatch']); // à compléter + email groupé
@@ -166,29 +231,33 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/contact', [ContactController::class, 'store']);
 
     Route::middleware('auth:sanctum')->group(function (): void {
+        // Mandat partenaire 2027-01-01 (SPEC §6.2) : l'ESPACE CLIENT est fermé
+        // au partenaire (l'admin reste autorisé) — garde « exclu,partenaire ».
+        $interditPartenaire = [CheckRole::class.':exclu,partenaire'];
+
         // Dashboard espace client + mise à jour profil
-        Route::get('/dashboard', [DashboardController::class, 'index']);
-        Route::post('/profil/update', [DashboardController::class, 'updateProfile']);
+        Route::get('/dashboard', [DashboardController::class, 'index'])->middleware($interditPartenaire);
+        Route::post('/profil/update', [DashboardController::class, 'updateProfile'])->middleware($interditPartenaire);
 
         // Courriers (scans) — le client voit SES courriers (date_reception DESC)
-        Route::get('/courriers', [CourrierController::class, 'index']);
+        Route::get('/courriers', [CourrierController::class, 'index'])->middleware($interditPartenaire);
         // Upload multi-pages courier (client ou admin, garde interne contrôleur)
         Route::post('/courrier/upload', [CourierController::class, 'upload']);
 
         // Upload fichier de souscription (pièces KYC, statuts, contrat, etc.)
-        Route::post('/souscription/upload', [SubscriptionFileController::class, 'upload']);
+        Route::post('/souscription/upload', [SubscriptionFileController::class, 'upload'])->middleware([CheckRole::class.':exact,client']);
 
         // Support : création + listing (50 derniers)
-        Route::post('/support', [SupportController::class, 'store']);
-        Route::get('/support/tickets', [SupportController::class, 'myTickets']);
+        Route::post('/support', [SupportController::class, 'store'])->middleware($interditPartenaire);
+        Route::get('/support/tickets', [SupportController::class, 'myTickets'])->middleware($interditPartenaire);
         // Mandat 2026-12-31 : le client répond dans le fil d'un de ses
         // tickets (in_reply_to_id = message du fil auquel il répond).
-        Route::post('/support/reply', [SupportController::class, 'reply']);
+        Route::post('/support/reply', [SupportController::class, 'reply'])->middleware($interditPartenaire);
 
         // Messagerie interne client<->admin
-        Route::get('/mail/thread', [MailController::class, 'thread']);
-        Route::post('/mail/send', [MailController::class, 'send']);
-        Route::post('/mail/reply', [MailController::class, 'reply']); // garde admin interne (403 si client)
+        Route::get('/mail/thread', [MailController::class, 'thread'])->middleware($interditPartenaire);
+        Route::post('/mail/send', [MailController::class, 'send'])->middleware($interditPartenaire);
+        // POST /mail/reply : liste blanche partenaire (cf. section BE-BUSINESS).
 
         // Documents : ownership dans le contrôleur (client = ses docs, admin = tout),
         // anti path-traversal, factures générées à la volée (L019)
@@ -197,7 +266,6 @@ Route::prefix('v1')->group(function (): void {
         // Admin (garde CheckAdminRole : 401 non connecté, 403 client)
         Route::middleware(CheckAdminRole::class)->group(function (): void {
             Route::get('/admin/document-info', [StorageController::class, 'documentInfo']);
-            Route::post('/admin/courrier/add', [CourrierController::class, 'add']);
 
             // Dashboard admin (parité AdminController source, public/index.php
             // lignes 75-76, 81-86) — listes, KPI, éditeur template L012, tickets
@@ -207,11 +275,16 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/admin/template/otp-request', [AdminController::class, 'templateOtpRequest']);
             Route::post('/admin/template/otp-verify', [AdminController::class, 'templateOtpVerify']);
             Route::post('/admin/template/update', [AdminController::class, 'updateTemplate']);
-            Route::post('/admin/ticket/reply', [AdminController::class, 'ticketReply']);
             // Réinitialisation des tentatives de connexion (throttle) d'un client
             Route::post('/admin/throttle/reset', [AdminController::class, 'resetThrottle']);
             // Détails complets d'un client (toutes ses activités)
             Route::get('/admin/clients/{id}/details', [AdminController::class, 'clientDetails'])->whereNumber('id');
+
+            // ===== Comptes PARTENAIRES (SPEC §2 : créés par l'admin) =====
+            Route::get('/admin/partenaires', [AdminController::class, 'partenaires']);
+            Route::post('/admin/partenaires', [AdminController::class, 'creerPartenaire']);
+            Route::post('/admin/partenaires/{id}/toggle', [AdminController::class, 'togglePartenaire'])->whereNumber('id');
+            Route::post('/admin/partenaires/{id}/password', [AdminController::class, 'resetMotDePassePartenaire'])->whereNumber('id');
 
             // Mandat 2026-12 : Paramètres du site (section « Paramètres » du
             // dashboard admin) — dont le toggle global de vérification e-mail.
@@ -229,26 +302,37 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/publications/tout-lu', [PublicationLectureController::class, 'toutLu']);
         Route::post('/publications/{id}/lu', [PublicationLectureController::class, 'marquerLu'])->whereNumber('id');
 
-        Route::middleware(CheckAdminRole::class)->prefix('admin')->group(function (): void {
+        // Mandat partenaire 2027-01-01 (SPEC §5.7) : Publications COMPLÈTES
+        // pour le partenaire (permission « tab_publications ») — l'admin
+        // passe toujours. Publier/dépublier : permission « publication_publier ».
+        Route::middleware(CheckRole::class.':min,partenaire', PartenairePermission::class.':tab_publications')->prefix('admin')->group(function (): void {
             Route::get('/publications', [AdminPublicationController::class, 'index']);
             Route::post('/publications', [AdminPublicationController::class, 'store']);
             Route::put('/publications/{id}', [AdminPublicationController::class, 'update'])->whereNumber('id');
             Route::post('/publications/{id}/medias', [AdminPublicationController::class, 'ajouterMedia'])->whereNumber('id');
             Route::delete('/publications/{id}/medias/{mediaId}', [AdminPublicationController::class, 'supprimerMedia'])->whereNumber('id')->whereNumber('mediaId');
-            Route::post('/publications/{id}/publier', [AdminPublicationController::class, 'publier'])->whereNumber('id');
-            Route::post('/publications/{id}/depublier', [AdminPublicationController::class, 'depublier'])->whereNumber('id');
+            Route::post('/publications/{id}/publier', [AdminPublicationController::class, 'publier'])->whereNumber('id')
+                ->middleware(PartenairePermission::class.':publication_publier');
+            Route::post('/publications/{id}/depublier', [AdminPublicationController::class, 'depublier'])->whereNumber('id')
+                ->middleware(PartenairePermission::class.':publication_publier');
             Route::delete('/publications/{id}', [AdminPublicationController::class, 'destroy'])->whereNumber('id');
         });
     });
     // ===== Fin section PUBLICATIONS =====
 
     // ===== Section RESEND-MAIL (CONTRAT-MAIL.md §2) — boîte de réception admin =====
-    Route::middleware(ResolveAdminToken::class)->middleware('auth:sanctum')->group(function (): void {
-        Route::middleware(CheckAdminRole::class)->prefix('admin')->group(function (): void {
+    // Mandat partenaire 2027-01-01 (SPEC §5.3) : la Boîte Mail est ouverte
+    // au partenaire (permission « tab_boite_mail ») — l'admin passe
+    // toujours (T11). Restrictions fines : segments + identité d'expédition
+    // dans AdminMailController, compte IMAP Administrateur dans les closures.
+    Route::middleware(ResolveAdminToken::class)->middleware('auth:sanctum')->group(function () use ($partenaireImapGuard): void {
+        Route::middleware(CheckRole::class.':min,partenaire', PartenairePermission::class.':tab_boite_mail')->prefix('admin')->group(function () use ($partenaireImapGuard): void {
             Route::get('/mails', [AdminMailController::class, 'index']);
             Route::get('/mails/count', [AdminMailController::class, 'count']);
             Route::get('/mails/provider', [AdminMailController::class, 'provider']);
-            Route::get('/mails/segments', [AdminMailController::class, 'segments']);
+            // Segments : ouverts au partenaire si permission « mail_segments ».
+            Route::get('/mails/segments', [AdminMailController::class, 'segments'])
+                ->middleware(PartenairePermission::class.':mail_segments');
             Route::post('/mails', [AdminMailController::class, 'store']);
             Route::post('/mails/tout-lu', [AdminMailController::class, 'toutLu']);
             Route::get('/mails/{id}', [AdminMailController::class, 'show'])->whereNumber('id');
@@ -260,23 +344,38 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/mail-categories', [UserCategoryController::class, 'store']);
             Route::delete('/mail-categories/{id}', [UserCategoryController::class, 'destroy'])->whereNumber('id');
             Route::post('/mails/upload-piece-jointe', [AdminMailController::class, 'uploadPieceJointe']);
-            Route::get('/imap/test/{account}', function (int $account) {
+            Route::get('/imap/test/{account}', function (Request $request, int $account) use ($partenaireImapGuard) {
+                if ($refus = $partenaireImapGuard($request, $account)) {
+                    return $refus;
+                }
                 $imap = app(ImapMailService::class);
                 return $imap->testConnection($account);
             })->whereNumber('account');
-            Route::get('/imap/messages/{account}', function (int $account) {
+            Route::get('/imap/messages/{account}', function (Request $request, int $account) use ($partenaireImapGuard) {
+                if ($refus = $partenaireImapGuard($request, $account)) {
+                    return $refus;
+                }
                 $imap = app(ImapMailService::class);
                 return response()->json($imap->listMessages($account));
             })->whereNumber('account');
-            Route::get('/imap/messages/{account}/{mailbox}/{page?}', function (int $account, string $mailbox, int $page = 1) {
+            Route::get('/imap/messages/{account}/{mailbox}/{page?}', function (Request $request, int $account, string $mailbox, int $page = 1) use ($partenaireImapGuard) {
+                if ($refus = $partenaireImapGuard($request, $account)) {
+                    return $refus;
+                }
                 $imap = app(ImapMailService::class);
                 return response()->json($imap->listMessages($account, 50, $mailbox, $page));
             })->whereNumber('account')->whereNumber('page');
-            Route::get('/imap/search/{account}/{query}', function (int $account, string $query) {
+            Route::get('/imap/search/{account}/{query}', function (Request $request, int $account, string $query) use ($partenaireImapGuard) {
+                if ($refus = $partenaireImapGuard($request, $account)) {
+                    return $refus;
+                }
                 $imap = app(ImapMailService::class);
                 return response()->json($imap->searchMessages($account, $query));
             })->whereNumber('account');
-            Route::post('/imap/sync/{account}', function (int $account) {
+            Route::post('/imap/sync/{account}', function (Request $request, int $account) use ($partenaireImapGuard) {
+                if ($refus = $partenaireImapGuard($request, $account)) {
+                    return $refus;
+                }
                 $imap = app(ImapMailService::class);
                 $messages = $imap->listMessages($account);
                 $synced = 0;
@@ -320,26 +419,33 @@ Route::prefix('v1')->group(function (): void {
     });
 
     // ===== Section NOUVEAU FLUX SOUSCRIPTION (Signature avant Paiement) =====
+    // Mandat 2027-01-01 : SEUL LE CLIENT souscrit — les routes de MUTATION
+    // du tunnel (draft, étapes, approbation, signature, paiements) sont
+    // fermées à l'admin ET au partenaire (« exact,client », SPEC §6.3).
+    // Les GET restent ouverts (garde anti-IDOR forbiddenSiNonProprietaire)
+    // et les routes publiques (webhook, consommation de liens e-mail)
+    // restent hors auth par nature (SPEC §7.3).
     Route::middleware('auth:sanctum')->group(function (): void {
-        Route::prefix('souscription')->group(function (): void {
+        $clientOnly = [CheckRole::class.':exact,client'];
+        Route::prefix('souscription')->group(function () use ($clientOnly): void {
             Route::get('/draft/restore', [SouscriptionNouveauFluxController::class, 'restoreDraft']);
             Route::get('/{draftId}', [SouscriptionNouveauFluxController::class, 'getDraft']);
             Route::get('/{draftId}/preview', [SouscriptionNouveauFluxController::class, 'previewDraft']);
-            Route::post('/draft', [SouscriptionNouveauFluxController::class, 'createDraft']);
-            Route::patch('/{draftId}/step', [SouscriptionNouveauFluxController::class, 'updateStep']);
-            Route::post('/{draftId}/approve', [SouscriptionNouveauFluxController::class, 'approveDraft']);
-            Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail'])->middleware('throttle:10,1');
-            Route::post('/{draftId}/sign', [SouscriptionNouveauFluxController::class, 'signDraft']);
+            Route::post('/draft', [SouscriptionNouveauFluxController::class, 'createDraft'])->middleware($clientOnly);
+            Route::patch('/{draftId}/step', [SouscriptionNouveauFluxController::class, 'updateStep'])->middleware($clientOnly);
+            Route::post('/{draftId}/approve', [SouscriptionNouveauFluxController::class, 'approveDraft'])->middleware($clientOnly);
+            Route::post('/{draftId}/email-link', [SouscriptionNouveauFluxController::class, 'collectEmail'])->middleware(array_merge(['throttle:10,1'], $clientOnly));
+            Route::post('/{draftId}/sign', [SouscriptionNouveauFluxController::class, 'signDraft'])->middleware($clientOnly);
             // request-otp supprimé (mandat 2026-12-21) : la signature n'exige plus d'OTP
-            Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink'])->middleware('throttle:10,1');
-            Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment'])->middleware('throttle:10,1');
-            Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail'])->middleware('throttle:10,1');
-            Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init']);
-            Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve']);
+            Route::post('/{draftId}/payment-link', [SouscriptionNouveauFluxController::class, 'sendPaymentLink'])->middleware(array_merge(['throttle:10,1'], $clientOnly));
+            Route::post('/{draftId}/pay', [SouscriptionNouveauFluxController::class, 'processPayment'])->middleware(array_merge(['throttle:10,1'], $clientOnly));
+            Route::post('/{draftId}/payment-email', [SouscriptionNouveauFluxController::class, 'sendPaymentEmail'])->middleware(array_merge(['throttle:10,1'], $clientOnly));
+            Route::post('/{draftId}/paiement-virement/init', [PaiementVirementController::class, 'init'])->middleware($clientOnly);
+            Route::post('/{draftId}/paiement-virement/preuve', [PaiementVirementController::class, 'uploadPreuve'])->middleware($clientOnly);
             Route::get('/{draftId}/paiement-virement/status', [PaiementVirementController::class, 'status']);
             // Paiement bancaire en ligne via l'API Tranzak — mode administrateur
             // bank_transfer_mode = 'tranzak' (Paramètres) + clés TRANZAK_* (.env).
-            Route::post('/{draftId}/paiement-tranzak/init', [PaiementTranzakController::class, 'init']);
+            Route::post('/{draftId}/paiement-tranzak/init', [PaiementTranzakController::class, 'init'])->middleware($clientOnly);
             Route::get('/{draftId}/paiement-tranzak/status', [PaiementTranzakController::class, 'status']);
             Route::get('/{draftId}/resume', [SouscriptionNouveauFluxController::class, 'resumePayment']);
         });

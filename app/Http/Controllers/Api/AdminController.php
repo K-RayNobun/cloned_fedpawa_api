@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use App\Models\Setting;
 use App\Services\AuditService;
+use App\Services\PartenairePermissions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -447,6 +448,23 @@ class AdminController extends Controller
                 $inReplyTo,
             );
 
+            // Mandat partenaire 2027-01-01 : tracer QUI a répondu — un
+            // partenaire agit au nom du service client, l'audit doit le
+            // distinguer d'un administrateur (SPEC §8.4).
+            $actorRole = \App\Http\Middleware\CheckRole::roleOf($request->user('sanctum'));
+            if ($actorRole === 'partenaire') {
+                AuditLogger::log(
+                    'PARTENAIRE_TICKET_REPLY',
+                    $ticketId,
+                    'partenaire',
+                    json_encode([
+                        'partenaire' => $this->adminEmail($request),
+                        'ticket_id' => $ticketId,
+                        'timestamp_utc' => now()->toIso8601String(),
+                    ], JSON_UNESCAPED_UNICODE)
+                );
+            }
+
             // Notification catalogue : ticket_reponse (best-effort, jamais fatal)
             if ($ticket->client_id) {
                 $this->push->notifyEvent(
@@ -503,6 +521,9 @@ class AdminController extends Controller
             'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
             'show_fees_tables' => Setting::showFeesTables(),
             'bank_transfer_mode' => Setting::bankTransferMode(),
+            // Mandat partenaire 2027-01-01 : les toggles d'accès du
+            // partenaire, pilotés depuis ce même écran.
+            'partenaire' => PartenairePermissions::liste(),
         ]);
     }
 
@@ -516,6 +537,10 @@ class AdminController extends Controller
             'payment_link_email_enabled' => ['nullable', 'boolean'],
             'show_fees_tables' => ['nullable', 'boolean'],
             'bank_transfer_mode' => ['nullable', 'string', 'in:manual,tranzak'],
+            // Mandat partenaire 2027-01-01 : toggles d'accès du partenaire
+            // (objet {cle: bool} — allow-list PartenairePermissions::DEFINITIONS).
+            'partenaire' => ['nullable', 'array'],
+            'partenaire.*' => ['boolean'],
         ]);
         $changes = [];
 
@@ -535,6 +560,15 @@ class AdminController extends Controller
             Setting::put('bank_transfer_mode', (string) $data['bank_transfer_mode']);
             $changes[] = 'bank_transfer_mode = '.((string) $data['bank_transfer_mode']);
         }
+        if (is_array($data['partenaire'] ?? null)) {
+            foreach ($data['partenaire'] as $cle => $actif) {
+                if (! isset(PartenairePermissions::DEFINITIONS[$cle])) {
+                    continue;
+                }
+                PartenairePermissions::definir($cle, (bool) $actif);
+                $changes[] = "partenaire.{$cle} = ".((bool) $actif ? '1' : '0');
+            }
+        }
         if ($changes === []) {
             return response()->json(['error' => 'Aucun paramètre fourni.'], 422);
         }
@@ -552,7 +586,262 @@ class AdminController extends Controller
             'show_fees_tables' => Setting::showFeesTables(),
             'bank_transfer_mode' => Setting::bankTransferMode(),
             'payment_link_email_enabled' => Setting::paymentLinkEmailEnabled(),
+            'partenaire' => PartenairePermissions::liste(),
         ]);
+    }
+
+    // =========================================================
+    // COMPTE PARTENAIRE (mandat 2027-01-01) — SPEC-COMPTE-PARTENAIRE
+    // =========================================================
+    // Rôle intermédiaire admin > partenaire > client : le partenaire
+    // gère le service client (tickets, messagerie, courriers, KYC liste,
+    // clients réduits, boîte mail, publications) SANS chiffres ni
+    // informations sensibles, sans espace client et sans souscription.
+    //
+    // GET  /api/v1/admin/lists/support    : listes trimées (tickets,
+    //      messages, courriers, clients réduits, kyc réduit) — chaque
+    //      section ne figure QUE si la permission correspondante est
+    //      active (table settings, pilotée par le dashboard admin).
+    // GET  /api/v1/admin/overview/support : tickets + messages UNIQUEMENT
+    //      (jamais stats, jamais throttled — pas de fuite de chiffres).
+    // GET  /api/v1/admin/clients-reduits  : annuaire 3 champs (id, nom,
+    //      email, entreprise) + recherche ?q=.
+    // =========================================================
+
+    public function listsSupport(): JsonResponse
+    {
+        try {
+            $out = [];
+
+            // Tickets + fils de discussion (identique à lists() : le service
+            // client a besoin du nom, e-mail, sujet et fil complet).
+            if (PartenairePermissions::autorise('tab_support')) {
+                $tickets = DB::table('tickets_support as t')
+                    ->join('clients as c', 'c.id', '=', 't.client_id')
+                    ->orderByDesc('t.created_at')
+                    ->paginate(25, ['t.*', 'c.nom as client_nom']);
+                $ticketsById = [];
+                foreach ($tickets->getCollection() as $t) {
+                    $t = (array) $t;
+                    $t['messages'] = [];
+                    $ticketsById[(int) $t['id']] = $t;
+                }
+                TicketThreadService::attachThreads($ticketsById);
+                $tickets->setCollection(collect(array_values($ticketsById)));
+                $out['tickets'] = $tickets;
+            }
+
+            // Messagerie interne (parité lists()).
+            if (PartenairePermissions::autorise('tab_messagerie')) {
+                $out['messages'] = DB::table('internal_messages as m')
+                    ->leftJoin('clients as c', 'c.id', '=', 'm.sender_id')
+                    ->orderByDesc('m.created_at')
+                    ->paginate(25, ['m.id', 'm.sender_id', 'm.sender_type', 'm.receiver_id', 'm.content', 'm.is_read', 'm.created_at', 'c.nom as client_nom', 'c.entreprise']);
+            }
+
+            // Courriers (scan + client associé — nécessaire à l'enregistrement).
+            if (PartenairePermissions::autorise('tab_courriers')) {
+                $out['courriers'] = DB::table('courriers as co')
+                    ->leftJoin('clients as c', 'c.id', '=', 'co.client_id')
+                    ->orderByDesc('co.id')
+                    ->paginate(25, ['co.id', 'co.client_id', 'c.nom as client_nom', 'c.entreprise', 'co.date_reception', 'co.scan', 'co.statut']);
+                $fileExists = function (?string $relPath): bool {
+                    if ($relPath === null || $relPath === '' || str_contains($relPath, '..')) {
+                        return false;
+                    }
+                    $base = realpath(storage_path());
+
+                    return $base !== false && is_file($base.DIRECTORY_SEPARATOR.'uploads'.DIRECTORY_SEPARATOR.$relPath);
+                };
+                $out['courriers']->setCollection($out['courriers']->getCollection()->map(function ($c) use ($fileExists) {
+                    $c = (array) $c;
+                    $c['doc_exists'] = ! empty($c['scan']) && $fileExists($c['scan']);
+
+                    return $c;
+                }));
+            }
+
+            // Clients : liste réduite — id, nom, email, entreprise UNIQUEMENT
+            // (SPEC §5.6 : pas de RC, NIU, téléphone, statut d'abonnement).
+            if (PartenairePermissions::autorise('tab_clients')) {
+                $out['clients'] = DB::table('clients')
+                    ->orderByDesc('id')
+                    ->paginate(25, ['id', 'nom', 'email', 'entreprise']);
+            }
+
+            // KYC : liste masquée — référence, date, statut UNIQUEMENT
+            // (SPEC §5.5 : aucune pièce, aucun RC/NIU, aucune décision).
+            if (PartenairePermissions::autorise('tab_kyc')) {
+                $out['kyc'] = DB::table('kyc as k')
+                    ->orderByDesc('k.id')
+                    ->paginate(25, ['k.id', 'k.client_id', 'k.statuts', 'k.date_soumission', 'k.piece_identite_statut', 'k.justificatif_domicile_statut']);
+            }
+
+            // JAMAIS ici : paiements, abonnements, contrats, throttled,
+            // contact_messages, stats — fuites de chiffres (SPEC §9.1).
+            return response()->json($out);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['error' => 'Erreur interne'], 500);
+        }
+    }
+
+    public function overviewSupport(): JsonResponse
+    {
+        try {
+            $messages = DB::table('internal_messages')
+                ->orderByDesc('created_at')->limit(50)
+                ->get()->map(fn ($r) => (array) $r)->all();
+
+            $tickets = DB::table('tickets_support as t')
+                ->join('clients as c', 'c.id', '=', 't.client_id')
+                ->orderByDesc('t.created_at')->limit(50)
+                ->get(['t.*', 'c.nom as client_nom'])
+                ->map(fn ($r) => (array) $r)->all();
+
+            // Pas de « stats », pas de « throttled » (SPEC §7.1) : le
+            // partenaire ne voit AUCUN chiffre d'activité de l'entreprise.
+            return response()->json([
+                'messages' => $messages,
+                'tickets' => $tickets,
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['error' => 'Erreur interne'], 500);
+        }
+    }
+
+    /** GET /api/v1/admin/clients-reduits — annuaire 3 champs + ?q=. */
+    public function clientsReduits(Request $request): JsonResponse
+    {
+        try {
+            $q = trim((string) $request->query('q', ''));
+            $query = DB::table('clients')->select(['id', 'nom', 'email', 'entreprise']);
+            if ($q !== '') {
+                $like = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $q).'%';
+                $query->where(function ($w) use ($like) {
+                    $w->where('nom', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhere('entreprise', 'like', $like);
+                });
+            }
+
+            return response()->json([
+                'clients' => $query->orderByDesc('id')->limit(500)->get()->map(fn ($r) => (array) $r)->all(),
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['error' => 'Erreur interne'], 500);
+        }
+    }
+
+    // =========================================================
+    // Gestion des COMPTES partenaires (admin seul) — SPEC §2 :
+    // c'est l'administrateur qui crée les comptes partenaires (e-mail +
+    // mot de passe) et transmet les identifiants de façon externe.
+    // =========================================================
+
+    /** GET /api/v1/admin/partenaires — liste des comptes partenaires. */
+    public function partenaires(): JsonResponse
+    {
+        $rows = DB::table('clients')
+            ->where('role', 'partenaire')
+            ->orderByDesc('id')
+            ->get(['id', 'nom', 'email', 'statut', 'date_inscription'])
+            ->map(fn ($r) => (array) $r)
+            ->all();
+
+        return response()->json(['partenaires' => $rows]);
+    }
+
+    /** POST /api/v1/admin/partenaires — crée un compte partenaire. */
+    public function creerPartenaire(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'nom' => ['required', 'string', 'min:2', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'mot_de_passe' => ['required', 'string', 'min:8', 'max:128'],
+        ]);
+
+        $email = strtolower(trim((string) $data['email']));
+        if (DB::table('clients')->where('email', $email)->exists()
+            || DB::table('admins')->where('email', $email)->exists()) {
+            return response()->json(['error' => 'Cette adresse e-mail est déjà utilisée.'], 422);
+        }
+
+        $id = DB::table('clients')->insertGetId([
+            'nom' => htmlspecialchars((string) $data['nom']),
+            'entreprise' => '',
+            'email' => $email,
+            'mot_de_passe' => \Hash::make((string) $data['mot_de_passe']),
+            'date_inscription' => now()->format('Y-m-d H:i:s'),
+            'statut' => 'actif',
+            'role' => 'partenaire',
+            // Compte créé par l'admin : pré-vérifié (pas de parcours
+            // d'e-mail de vérification pour un compte interne).
+            'email_verified_at' => now()->format('Y-m-d H:i:s'),
+        ]);
+
+        AuditService::log(
+            'ADMIN_PARTENAIRE_CREE',
+            (int) $id,
+            'admin',
+            'Partenaire créé : '.$email.' (par '.$this->adminEmail($request).')'
+        );
+
+        return response()->json([
+            'message' => 'Compte partenaire créé. Transmettez les identifiants au partenaire de façon externe au site.',
+            'id' => $id,
+        ], 201);
+    }
+
+    /** POST /api/v1/admin/partenaires/{id}/toggle — active/désactive. */
+    public function togglePartenaire(Request $request, int $id): JsonResponse
+    {
+        $partenaire = DB::table('clients')->where('id', $id)->where('role', 'partenaire')->first();
+        if (! $partenaire) {
+            return response()->json(['error' => 'Partenaire introuvable.'], 404);
+        }
+
+        $nouveau = ($partenaire->statut ?? 'actif') === 'actif' ? 'inactif' : 'actif';
+        DB::table('clients')->where('id', $id)->update(['statut' => $nouveau]);
+
+        AuditService::log(
+            'ADMIN_PARTENAIRE_'.($nouveau === 'actif' ? 'ACTIVE' : 'DESACTIVE'),
+            $id,
+            'admin',
+            'Partenaire '.$partenaire->email.' → '.$nouveau.' (par '.$this->adminEmail($request).')'
+        );
+
+        return response()->json(['message' => 'Compte '.($nouveau === 'actif' ? 'activé' : 'désactivé').'.', 'statut' => $nouveau]);
+    }
+
+    /** POST /api/v1/admin/partenaires/{id}/password — nouveau mot de passe. */
+    public function resetMotDePassePartenaire(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'mot_de_passe' => ['required', 'string', 'min:8', 'max:128'],
+        ]);
+        $partenaire = DB::table('clients')->where('id', $id)->where('role', 'partenaire')->first();
+        if (! $partenaire) {
+            return response()->json(['error' => 'Partenaire introuvable.'], 404);
+        }
+
+        DB::table('clients')->where('id', $id)->update([
+            'mot_de_passe' => \Hash::make((string) $data['mot_de_passe']),
+        ]);
+
+        AuditService::log(
+            'ADMIN_PARTENAIRE_MDP_REINIT',
+            $id,
+            'admin',
+            'Mot de passe réinitialisé (par '.$this->adminEmail($request).')'
+        );
+
+        return response()->json(['message' => 'Mot de passe réinitialisé.']);
     }
 
     // =========================================================

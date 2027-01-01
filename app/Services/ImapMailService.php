@@ -111,9 +111,22 @@ class ImapMailService
         }
 
         // Authentification
-        if (!$this->sendCommand($socket, "LOGIN {$username} {$password}")) {
+        // Correction prod 2026-12-31 (#7-D-E) : sendCommand() retourne
+        // TOUJOURS la réponse (chaîne truthy) — même « A123 NO
+        // [AUTHENTICATIONFAILED] … » — donc « if (!$this->sendCommand()) »
+        // ne détectait JAMAIS l'échec d'authentification : testConnection
+        // répondait « réussie », puis SELECT/SEARCH renvoyaient BAD →
+        // listMessages = [] → boîtes vides SANS aucune erreur. La ligne
+        // taggée finale doit être « <TAG> OK … ».
+        $loginResponse = $this->sendCommand($socket, "LOGIN {$username} {$password}");
+        $lastLine = '';
+        foreach (array_filter(array_map('trim', explode("\r\n", $loginResponse))) as $l) {
+            $lastLine = $l;
+        }
+        if (!preg_match('/^\S+\s+OK/i', $lastLine)) {
             fclose($socket);
-            Log::warning("ImapMailService: échec LOGIN pour le compte {$account}");
+            Log::warning("ImapMailService: échec LOGIN pour le compte {$account} — réponse serveur : {$lastLine}");
+
             return false;
         }
 

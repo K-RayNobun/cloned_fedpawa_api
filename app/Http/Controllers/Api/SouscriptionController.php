@@ -110,7 +110,10 @@ class SouscriptionController extends Controller
                 'Invention (brevet)' => 'oapi-brevets',
                 'Brevet' => 'oapi-brevets',
             ];
-            $input['pack'] = (string) ($input['pack'] ?? ($typeActifToPack[$input['typeActif'] ?? ''] ?? 'oapi-standard'));
+            // Correction prod 2026-12-31 (#1) : « ?? » ne traite pas la chaîne
+            // vide « "" » (non-null) — le front envoyait pack="" → garde D6
+            // « Pack inconnu » → 500. « !empty() » couvre "", " ", null, false.
+            $input['pack'] = (string) (! empty($input['pack']) ? $input['pack'] : ($typeActifToPack[$input['typeActif'] ?? ''] ?? 'oapi-standard'));
             // Audit 2026-12-24 : normalisation AVANT calcul — le front peut
             // envoyer « Mensuel »/« Annuel » (casse d'affichage) : sans
             // strtolower, periodesMois()['Annuel'] ?? 1 => toujours x1.

@@ -16,7 +16,9 @@ class SouscriptionStoreRequest extends FormRequest
         return [
             // Champs communs de base
             'email' => ['required', 'email'],
-            'pack' => ['sometimes', 'string', 'max:255'],
+            // Correction prod 2026-12-31 (#1) : nullable pour accepter pack=""
+            // (chaîne vide) — le fallback contrôleur s'applique ensuite.
+            'pack' => ['sometimes', 'nullable', 'string', 'max:255'],
             'nom' => ['sometimes', 'required', 'string', 'max:255'],
             'prix' => ['sometimes', 'required', 'numeric', 'gte:0', 'lte:1000000'],
             'entreprise' => ['nullable', 'string', 'max:255'],

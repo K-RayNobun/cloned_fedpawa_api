@@ -236,6 +236,15 @@ class AuthController extends Controller
                 );
             }
 
+            // Mandat partenaire 2027-01-01 : un compte désactivé par
+            // l'administrateur (statut « inactif », ex. partenaire
+            // suspendu) ne peut plus se connecter.
+            if (strtolower(trim((string) ($client->statut ?? 'actif'))) === 'inactif') {
+                AuditService::log('LOGIN_COMPTE_DESACTIVE', (int) $client->id, 'client', "Connexion refusée (compte désactivé) : $email");
+
+                return response()->json(['error' => 'Ce compte a été désactivé. Contactez l\'administrateur.'], 403);
+            }
+
             // 4) Succès : reset du throttle, audit, token Sanctum
             LoginThrottleService::recordSuccess($email, 'client');
             $role = (string) ($client->role ?? 'client');

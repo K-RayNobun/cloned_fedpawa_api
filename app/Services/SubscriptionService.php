@@ -30,7 +30,12 @@ class SubscriptionService
             throw new \Exception('Adresse e-mail invalide.');
         }
         \Log::info('SubscriptionService store prix debug: ' . json_encode(['prix' => $data['prix'] ?? 'NOT SET', 'type' => gettype($data['prix'] ?? null)]));
-        if (! isset($data['prix']) || ! is_numeric($data['prix']) || (float) $data['prix'] <= 0) {
+        if (! isset($data['prix']) || ! is_numeric($data['prix']) || (float) $data['prix'] < 0) {
+            // Correction prod 2026-12-31 (#2) : prix=0 est LÉGITIME pour les
+            // packs à prix 0 en flux devis (creation-devis, fiscalite-reel,
+            // oapi-brevets, contrats-audit*, fiscalite-corporate) — le garde-fou
+            // D6 du contrôleur rejette déjà les packs inconnus en 422 avant
+            // cet appel. Seul un prix NÉGATIF est refusé (parité Recouvrement).
             throw new \Exception('Prix invalide.');
         }
 
