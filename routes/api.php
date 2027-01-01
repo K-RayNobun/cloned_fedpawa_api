@@ -65,7 +65,7 @@ $partenaireImapGuard = function (Request $request, int $account): ?\Illuminate\H
     return null;
 };
 
-Route::prefix('v1')->group(function (): void {
+Route::prefix('v1')->group(function () use ($partenaireImapGuard): void {
 
     // ===== Paramètres publics du site (mandat 2026-12-24) =====
     // Réglages UX pilotés depuis le dashboard admin (onglet Paramètres).
