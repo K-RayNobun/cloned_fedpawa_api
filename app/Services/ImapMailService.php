@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -65,11 +66,22 @@ class ImapMailService
      */
     public function connect(int $account = 1)
     {
+        // Mandat 2027-01 (Correction #10) : garde de fréquence — après un
+        // échec, on ne retente pas pendant 60 s (le polling 30 s du front et
+        // les changements d'onglet deviennent inoffensifs au lieu de geler
+        // l'UI admin sur une connexion IMAP morte).
+        $cacheKey = 'imap_ko_'.$account;
+        if (Cache::has($cacheKey)) {
+            return false;
+        }
+
         $username = env("IMAP_USERNAME{$account}", '');
         $password = env("IMAP_PASSWORD{$account}", '');
 
         if (empty($this->host) || empty($username) || empty($password)) {
             Log::warning("ImapMailService: configuration IMAP manquante pour le compte {$account}");
+            Cache::put($cacheKey, now()->toIso8601String(), 60);
+
             return false;
         }
 
@@ -82,7 +94,9 @@ class ImapMailService
         ]);
 
         $address = "ssl://{$this->host}:{$this->port}";
-        $timeout = 30;
+        // Correction #10 : timeout court (5 s) — un hôte muet ne doit plus
+        // geler l'administration (avant : 30 s par tentative).
+        $timeout = 5;
         $errno = null;
         $errstr = null;
 
@@ -90,6 +104,8 @@ class ImapMailService
 
         if (!$socket) {
             Log::warning("ImapMailService: impossible de se connecter à {$address}: {$errstr} (errno {$errno})");
+            Cache::put($cacheKey, now()->toIso8601String(), 60);
+
             return false;
         }
 
@@ -100,6 +116,8 @@ class ImapMailService
         if ($banner === false) {
             fclose($socket);
             Log::warning("ImapMailService: pas de bannière IMAP reçue depuis {$this->host}");
+            Cache::put($cacheKey, now()->toIso8601String(), 60);
+
             return false;
         }
 
@@ -107,6 +125,8 @@ class ImapMailService
         if (!preg_match('/\* OK.*IMAP4rev1/i', $banner)) {
             Log::warning("ImapMailService: serveur non-IMAP détecté sur {$this->host}: " . trim($banner));
             fclose($socket);
+            Cache::put($cacheKey, now()->toIso8601String(), 60);
+
             return false;
         }
 
@@ -126,10 +146,12 @@ class ImapMailService
         if (!preg_match('/^\S+\s+OK/i', $lastLine)) {
             fclose($socket);
             Log::warning("ImapMailService: échec LOGIN pour le compte {$account} — réponse serveur : {$lastLine}");
+            Cache::put($cacheKey, now()->toIso8601String(), 60);
 
             return false;
         }
 
+        Cache::forget($cacheKey);
         Log::info("ImapMailService: connecté et authentifié au compte {$account} sur {$this->host}");
         return $socket;
     }

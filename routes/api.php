@@ -340,6 +340,9 @@ Route::prefix('v1')->group(function () use ($partenaireImapGuard): void {
             Route::post('/mails/{id}/replier', [AdminMailController::class, 'reply'])->whereNumber('id');
             Route::patch('/mails/{id}/categorie', [AdminMailController::class, 'updateCategorie'])->whereNumber('id');
             Route::get('/mails/envoyes', [AdminMailController::class, 'envoyes']);
+            // Correction #10 : détail d'un mail ENVOYÉ (sujet, corps, pièces,
+            // statut) — distinct de /mails/{id} qui lit mails_recus.
+            Route::get('/mails/envoyes/{id}', [AdminMailController::class, 'envoyeDetail'])->whereNumber('id');
             Route::get('/mail-categories', [UserCategoryController::class, 'index']);
             Route::post('/mail-categories', [UserCategoryController::class, 'store']);
             Route::delete('/mail-categories/{id}', [UserCategoryController::class, 'destroy'])->whereNumber('id');

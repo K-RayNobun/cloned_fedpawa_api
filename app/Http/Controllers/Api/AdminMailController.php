@@ -192,6 +192,7 @@ class AdminMailController extends Controller
 
         return response()->json([
             'mail' => array_merge($this->resourceResume($mail), [
+                'type' => 'recu',
                 'copie' => $mail->copie,
                 'corps_texte' => $mail->corps_texte,
                 'corps_html' => $mail->corps_html,
@@ -200,6 +201,38 @@ class AdminMailController extends Controller
                 'cree_le' => $mail->created_at?->toIso8601String(),
                 'modifie_le' => $mail->updated_at?->toIso8601String(),
             ]),
+        ]);
+    }
+
+    /** GET /api/v1/admin/mails/envoyes/{id} — détail complet d'un mail ENVOYÉ.
+     * (Correction #10 : les envoyés vivent dans mails_envoyes, pas mails_recus —
+     * le clic ouvrait le mauvais modèle → « Impossible d'afficher le contenu ».) */
+    public function envoyeDetail(int $id): JsonResponse
+    {
+        $mail = MailEnvoye::find($id);
+        if (! $mail) {
+            return response()->json(['error' => 'Mail envoyé introuvable'], 404);
+        }
+
+        return response()->json([
+            'mail' => [
+                'id' => $mail->id,
+                'type' => 'envoye',
+                'expediteur' => $mail->expediteur,
+                'compte' => (int) ($mail->compte ?? 1),
+                'destinataire' => $mail->destinataire,
+                'copie' => $mail->copie ?? [],
+                'sujet' => $mail->sujet,
+                'statut' => $mail->statut,
+                'est_envoye' => $mail->estEnvoye,
+                'est_echec' => $mail->estEchec,
+                'erreur' => $mail->erreur,
+                'corps_texte' => $mail->corps_texte,
+                'corps_html' => $mail->corps_html,
+                'pieces_jointes' => $mail->pieces_jointes ?? [],
+                'envoye_le' => $mail->envoye_le?->toIso8601String(),
+                'cree_le' => $mail->created_at?->toIso8601String(),
+            ],
         ]);
     }
 
