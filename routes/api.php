@@ -325,7 +325,7 @@ Route::prefix('v1')->group(function () use ($partenaireImapGuard): void {
     // au partenaire (permission « tab_boite_mail ») — l'admin passe
     // toujours (T11). Restrictions fines : segments + identité d'expédition
     // dans AdminMailController, compte IMAP Administrateur dans les closures.
-    Route::middleware(ResolveAdminToken::class)->middleware('auth:sanctum')->group(function () use ($partenaireImapGuard): void {
+    Route::middleware([ResolveAdminToken::class, 'auth:sanctum'])->group(function () use ($partenaireImapGuard): void {
         Route::middleware(CheckRole::class.':min,partenaire', PartenairePermission::class.':tab_boite_mail')->prefix('admin')->group(function () use ($partenaireImapGuard): void {
             Route::get('/mails', [AdminMailController::class, 'index']);
             Route::get('/mails/count', [AdminMailController::class, 'count']);
